@@ -21,14 +21,36 @@ async function decide(db, e) {
     await state('rejected');
     return '반려했습니다. 업무 변경 없음.';
   }
-  if (p && ['rejected', 'stale'].includes(p.state))
+  if (p && ['rejected', 'stale', 'held', 'revision_requested', 'reissued'].includes(p.state))
     return '종료된 제안입니다. 새 멘션으로 다시 확인하세요.';
   const s = await current();
   if (!p) {
     if (!s) return unknown;
+    const {
+      rows: [prior],
+    } = await db.query(
+      'select thread,state,snapshot,review_ts from proposal where scope=$1 and actor=$2 and review_ts is not null order by review_ts desc limit 1',
+      [cfg.scope, e.actor],
+    );
+    if (prior && e.thread <= prior.review_ts)
+      return '이전 요청입니다. 새 멘션으로 다시 확인하세요.';
+    if (
+      prior?.state === 'revision_requested' &&
+      (s.name !== prior.snapshot.name ||
+        s.after === prior.snapshot.after ||
+        !(Date.parse(s.noteTime) > Date.parse(prior.snapshot.noteTime)))
+    )
+      return '수정 요청 후 변경된 확정 결정이 필요합니다. 업무 변경 없음.';
+    // Keep the cutoff for delayed roots even after issuing a replacement.
     await db.query(
-      'insert into proposal(scope,thread,actor,snapshot,state) values($1,$2,$3,$4,$5)',
-      [...key, e.actor, s, s.before === s.after ? 'unchanged' : 'pending'],
+      `with issued as (
+        insert into proposal(scope,thread,actor,snapshot,state) values($1,$2,$3,$4,$5)
+        returning scope,actor
+      )
+      update proposal p set state='reissued' from issued i
+      where p.scope=i.scope and p.actor=i.actor and p.thread=$6
+        and p.state in ('held','revision_requested')`,
+      [...key, e.actor, s, s.before === s.after ? 'unchanged' : 'pending', prior?.thread],
     );
   }
   const old = p?.snapshot ?? s;
@@ -63,15 +85,27 @@ async function decide(db, e) {
         old.after +
         '\n' +
         evidence +
-        '\n30분 안에 이 스레드에서 봇을 멘션해 승인 또는 반려를 입력하세요.',
+        '\n30분 안에 이 스레드에서 봇을 멘션해 승인, 보류, 수정 요청, 반려 중 하나를 입력하세요.',
       s,
     );
-  if (e.intent !== 'approve') return '승인 대기 중입니다.';
+  if (!['approve', 'hold', 'edit'].includes(e.intent)) return '승인 대기 중입니다.';
   const shown = await db.query(
     "select 1 from inbox where scope=$1 and thread=$2 and actor=$3 and intent='preview' and response_ts<$4 and sent is not null and not legacy_hold and received<=$5",
     [...key, e.actor, e.event_ts, e.received],
   );
-  if (!shown.rowCount) return '제안이 전달된 다음 다시 승인해 주세요.';
+  if (!shown.rowCount) return '제안이 전달된 다음 다시 요청해 주세요.';
+  if (e.intent === 'hold' || e.intent === 'edit') {
+    // One scope has one task. Invalidate only this requester's pending copies.
+    await db.query(
+      `update proposal set state=case when thread=$2 then $4 else 'stale' end,
+       review_ts=case when thread=$2 then $5 end
+       where scope=$1 and actor=$3 and state='pending'`,
+      [...key, e.actor, e.intent === 'hold' ? 'held' : 'revision_requested', e.event_ts],
+    );
+    return e.intent === 'hold'
+      ? '보류했습니다. 업무 변경 없음. 다시 검토하려면 새 메시지에서 회의록 반영을 요청하세요.'
+      : '수정 요청을 기록했습니다. 업무 변경 없음. 확정 결정이 수정되면 새 메시지에서 다시 요청하세요.';
+  }
   // The legacy scope also ended in the task ID. Changing its parent must
   // not make an unresolved write to that task disappear.
   const active = await db.query(

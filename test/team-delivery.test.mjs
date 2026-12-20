@@ -19,7 +19,9 @@ test(
     const cfg = target(fixtureTarget);
     const { channel } = fixtures();
     const posts = [];
-    let drop = false,
+    let decision = '진행',
+      noteTime = '2030-01-01T00:00:00.000Z',
+      drop = false,
       moved = false,
       writes = 0;
     const text = (plain_text) => [{ type: 'text', plain_text }];
@@ -54,7 +56,8 @@ test(
           return ok({
             ...page,
             id: cfg.note,
-            properties: { 확정: { checkbox: true }, 결정: { rich_text: text('A → 진행') } },
+            last_edited_time: noteTime,
+            properties: { 확정: { checkbox: true }, 결정: { rich_text: text('A → ' + decision) } },
           });
         case '/pages/' + cfg.task:
           if (opts.method === 'PATCH') writes++;
@@ -76,10 +79,10 @@ test(
         Object.assign(api.pool.options, config);
         try {
           await api.init();
-          const event = async (id, thread, intent) => {
+          const event = async (id, thread, intent, ts = '1700000000.000003') => {
             await pool.query(
-              "insert into inbox(id,scope,actor,thread,intent,event_ts) values($1,$2,'ULABUSER',$3,$4,'1700000000.000003')",
-              [id, api.cfg.scope, thread, intent],
+              "insert into inbox(id,scope,actor,thread,intent,event_ts) values($1,$2,'ULABUSER',$3,$4,$5)",
+              [id, api.cfg.scope, thread, intent, ts],
             );
             assert.equal(await processEvent(id), true);
           };
@@ -90,13 +93,16 @@ test(
           drop = true;
           await assert.rejects(respond('EvLost'), /lost reply/);
           drop = false;
-          // Drain the separate API client pool before restarting the disposable DB.
-          const clients = await Promise.all(
-            Array.from({ length: api.pool.totalCount }, () => api.pool.connect()),
-          );
-          for (const client of clients) client.release(true);
-          pool = await restart();
-          await api.init();
+          const reboot = async () => {
+            // Drain the separate API client pool before restarting the disposable DB.
+            const clients = await Promise.all(
+              Array.from({ length: api.pool.totalCount }, () => api.pool.connect()),
+            );
+            for (const client of clients) client.release(true);
+            pool = await restart();
+            await api.init();
+          };
+          await reboot();
           assert.equal(await processEvent('EvLost'), false);
           await respond('EvLost');
           console.log('simultaneous', parallel, 'ambiguous', posts.length - parallel);
@@ -125,6 +131,42 @@ test(
           await event('EvAgain', 'b', 'approve');
           await respond('EvAgain');
           assert.match(posts.at(-1), /반영 여부 미확인/);
+          await t.test(
+            '보류 뒤 복사본을 차단하고 재시작 후에도 수정된 근거를 요구한다',
+            async () => {
+              const check = async (id, thread, intent, pattern, ts) => {
+                await event(id, thread, intent, intent === 'preview' ? thread : ts);
+                await respond(id);
+                assert.match(posts.at(-1), pattern);
+              };
+              await pool.query(
+                "insert into proposal(scope,thread,actor,snapshot,state) values($1,'other','ULAB2','{}','pending')",
+                [api.cfg.scope],
+              );
+              await check('EvHold', 'b', 'hold', /보류했습니다/);
+              await check('EvCopy', 'parallel', 'approve', /종료/);
+              await check('EvDelayed', '1700000000.000001', 'preview', /이전 요청/);
+              await check('EvRetry', '1700000000.000004', 'preview', /대기 → 진행/);
+              await check(
+                'EvEdit',
+                '1700000000.000004',
+                'edit',
+                /수정 요청을 기록/,
+                '1700000000.000005',
+              );
+              await reboot();
+              await check('EvReplay', '1700000000.000004', 'approve', /종료/);
+              await check('EvUnedited', '1700000000.000006', 'preview', /변경된 확정 결정/);
+              decision = '완료';
+              await check('EvSameTime', '1700000000.000007', 'preview', /변경된 확정 결정/);
+              noteTime = '2030-01-02T00:00:00.000Z';
+              await check('EvCorrected', '1700000000.000008', 'preview', /대기 → 완료/);
+              assert.equal(
+                (await pool.query("select state from proposal where thread='other'")).rows[0].state,
+                'pending',
+              );
+            },
+          );
           assert.equal(writes, 0);
         } finally {
           await api.pool.end();

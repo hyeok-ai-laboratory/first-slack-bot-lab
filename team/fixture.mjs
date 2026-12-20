@@ -22,7 +22,9 @@ const channel = 'CLABONLY',
   app = 'ALABONLY',
   team = 'TLABONLY';
 const text = (plain_text) => [{ type: 'text', plain_text }];
-let status = '대기',
+let decision = '진행',
+  noteVersion = 1,
+  status = '대기',
   version = 1,
   confirmed = true,
   writes = 0,
@@ -67,8 +69,8 @@ const server = createServer(async (req, res) => {
   if (url === '/pages/' + cfg.note)
     return send({
       ...page(cfg.note),
-      last_edited_time: '1',
-      properties: { 확정: { checkbox: confirmed }, 결정: { rich_text: text('A → 진행') } },
+      last_edited_time: new Date(1700000000000 + noteVersion * 1000).toISOString(),
+      properties: { 확정: { checkbox: confirmed }, 결정: { rich_text: text('A → ' + decision) } },
     });
   if (url === '/pages/' + cfg.task) {
     if (req.method === 'PATCH') {
@@ -89,11 +91,19 @@ const server = createServer(async (req, res) => {
   }
   if (url === '/control') {
     if (body.reset) {
+      if (decision !== '진행') {
+        decision = '진행';
+        noteVersion++;
+      }
       status = '대기';
       version++;
       confirmed = true;
       shared = false;
       fault = undefined;
+    }
+    if (body.revise) {
+      decision = body.revise;
+      noteVersion++;
     }
     if ('fault' in body) fault = body.fault;
     if ('confirmed' in body) confirmed = body.confirmed;

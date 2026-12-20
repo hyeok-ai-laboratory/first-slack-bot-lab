@@ -33,6 +33,8 @@ export function parse(body, cfg) {
       : [
           ['승인', 'approve'],
           ['반려', 'reject'],
+          ['보류', 'hold'],
+          ['수정 요청', 'edit'],
           ['그 이유는?', 'why'],
           ['결과', 'result'],
         ],
