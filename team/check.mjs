@@ -1,0 +1,80 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+import assert from 'node:assert/strict';
+const control = async (data) =>
+  (
+    await fetch('http://fixture:8080/control', { method: 'POST', body: JSON.stringify(data) })
+  ).json();
+async function wait(test, from) {
+  for (let i = 0; i < 300; i++) {
+    const r = await control({ from });
+    if (test(r)) return r;
+    await sleep(200);
+  }
+  throw Error('Timeout: ' + JSON.stringify(await control({ from })));
+}
+const rounds = Number(process.argv[2]);
+assert([1, 60].includes(rounds));
+const initial = await wait((r) => r.connected === 1);
+let count = initial.count;
+let id = Date.now();
+const stamp = () => String(++id).slice(0, 10) + '.' + String(id).slice(-6);
+const event = (i, cmd, thread) => ({ i, ts: stamp(), id, cmd, thread });
+const batch = (cmd, roots) => Array.from({ length: 6 }, (_, i) => event(i, cmd, roots?.[i].ts));
+async function send(events, extra = {}) {
+  const from = count;
+  const sent = await control({ from, ...extra, events: [...events, ...events] });
+  count += events.length;
+  const r = await wait((x) => x.count >= count && x.acks >= sent.acks + 2 * events.length, from);
+  assert.equal(r.count, count);
+  for (const e of events)
+    assert.equal(
+      r.posts.filter((p) => p.channel === 'CLABONLY' && p.thread_ts === (e.thread ?? e.ts)).length,
+      1,
+    );
+  return r;
+}
+const start = performance.now();
+for (let n = 0; n < rounds; n++) {
+  await sleep(Math.max(0, start + 10000 * n - performance.now()));
+  const roots = batch('회의록 반영해줘');
+  const preview = await send(roots, { reset: true });
+  assert(preview.posts.every((p) => p.text.includes('대기 → 진행') && p.text.includes('A → 진행')));
+  const approve = await send(batch('승인', roots), { drop: true });
+  assert.equal(approve.writes, initial.writes + n + 1);
+  assert.equal(approve.status, '진행');
+  assert.equal(approve.posts.filter((p) => p.text.includes('재조회 확인')).length, 1);
+  assert.equal(approve.posts.filter((p) => p.text.includes('중단')).length, 5);
+  const again = await send(batch('승인', roots));
+  assert.equal(again.writes, approve.writes);
+  assert.equal(again.posts.filter((p) => p.text.includes('재조회 확인')).length, 1);
+  console.log(
+    JSON.stringify({
+      round: n + 1,
+      seconds: (performance.now() - start) / 1000,
+      posts: again.count - initial.count,
+      writes: again.writes - initial.writes,
+      acks: again.acks - initial.acks,
+    }),
+  );
+}
+if (rounds === 60) await sleep(Math.max(0, start + 600000 - performance.now()));
+const final = await control({});
+assert.equal(final.count, count);
+assert.equal(final.writes, initial.writes + rounds);
+console.log('duration ms', Math.round(performance.now() - start));
+if (rounds === 1) {
+  const [a, b, c] = batch('회의록 반영해줘');
+  await send([a, b, c], { reset: true });
+  const reply = async (root, cmd, i, text, opts = {}) => {
+    const r = await send([event(i, cmd, root.ts)], opts);
+    assert(r.posts[0].text.includes(text));
+    assert.equal(r.writes, final.writes);
+  };
+  await reply(a, '승인', 1, '요청자만');
+  await reply(a, '그 이유는?', 0, '확정 회의록');
+  await reply(a, '반려', 0, '반려했습니다');
+  await reply(a, '승인', 0, '종료');
+  await reply(b, '승인', 1, '중단', { confirmed: false });
+  await reply(c, '승인', 2, '중단', { reset: true });
+  console.log('ownership, evidence, reject, withdrawal, drift OK');
+}

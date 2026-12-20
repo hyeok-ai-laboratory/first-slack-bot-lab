@@ -1,0 +1,13 @@
+create table if not exists inbox (
+ id text primary key, scope text not null, actor text not null, thread text not null,
+ intent text not null, received timestamptz default now(), next_try timestamptz default now(),
+ attempts int default 0, reply text, sent timestamptz
+);
+alter table inbox add column if not exists event_ts text;
+alter table inbox add column if not exists response_ts text;
+create index if not exists pending on inbox(scope,next_try) where sent is null;
+create table if not exists proposal (
+ scope text not null, thread text not null, actor text not null, snapshot jsonb not null,
+ state text not null default 'pending', created timestamptz default now(), primary key(scope,thread)
+);
+create unique index if not exists one_write on proposal(scope) where state='writing';

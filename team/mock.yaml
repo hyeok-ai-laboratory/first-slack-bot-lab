@@ -1,0 +1,11 @@
+services:
+  fixture:
+    image: node:24-bookworm-slim
+    working_dir: /opt
+    volumes:
+      - ./team:/opt/team:ro
+      - ./node_modules:/opt/node_modules:ro
+    command: ['node', 'team/fixture.mjs']
+networks:
+  default:
+    internal: true

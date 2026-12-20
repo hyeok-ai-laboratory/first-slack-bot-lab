@@ -1,0 +1,43 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: lab
+      POSTGRES_PASSWORD: ${LAB_PASSWORD:?required}
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'lab']
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:2.50.16
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      LAB_PASSWORD: ${LAB_PASSWORD:?required}
+      LAB_MOCK: ${LAB_MOCK:-0}
+      N8N_DIAGNOSTICS_ENABLED: 'false'
+      N8N_VERSION_NOTIFICATIONS_ENABLED: 'false'
+      N8N_TEMPLATES_ENABLED: 'false'
+      N8N_CUSTOM_EXTENSIONS: /opt/team/nodes
+      N8N_PERSONALIZATION_ENABLED: 'false'
+    volumes:
+      - state:/home/node/.n8n
+      - ./team:/opt/team:ro
+      - ./node_modules:/opt/node_modules:ro
+      - ./workflows/team.json:/opt/team.json:ro
+      - ${TEAM_FILE:-./.local/team.env}:/run/secrets/team:ro
+    entrypoint: ['/bin/sh', '-ec']
+    command:
+      - |
+        n8n import:workflow --input=/opt/team.json
+        n8n publish:workflow --id=TeamApprovalFlow
+        exec n8n start
+volumes:
+  data:
+  state:
