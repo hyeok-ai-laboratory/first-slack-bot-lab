@@ -29,3 +29,12 @@ create table if not exists proposal (
 );
 create unique index if not exists one_write on proposal(scope) where state='writing';
 alter table proposal add column if not exists review_ts text;
+
+-- One dedicated database, one Socket Mode consumer. No workspace identifiers.
+create table if not exists socket_health (
+ singleton boolean primary key check(singleton),
+ observed timestamptz not null,
+ boot timestamptz not null,
+ connected boolean not null,
+ generation bigint not null
+);

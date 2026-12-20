@@ -99,3 +99,19 @@ N->>S: 스레드 결과
 4. 새로 들어온 이벤트의 정상 재시도는 재시작 후에도 유지된다. 재현은 임시 PostgreSQL 환경에서 `node --test test/legacy-inbox.test.mjs test/team-delivery.test.mjs`로 진행한다.
 
 Notion 원격 조회와 쓰기 사이의 수동 변경을 원자적으로 차단하지 못한다. 재조회는 현재 상태만 확인하며 변경 주체를 증명하지 않는다. 한 개의 지정된 회의록과 한 업무만 지원한다. 결정은 정확히 업무명 → 대기/진행/완료 형식 한 줄이어야 한다. 별도 모델 호출은 없다. 기존 수동 실험용 가상 ID를 실사용 설정에 복사하지 않는다.
+
+## 소켓 연결 관찰
+
+테스트 DB마다 수신기 한 개를 사용한다. socket_health의 한 행에서 연결 시도 번호와 PostgreSQL 기동 시각, 마지막 기록 시각, 연결 여부를 확인한다. 시도마다 번호가 바뀌며 Slack hello에 앱 ID가 있어야 연결 상태가 참이 된다. 종료와 오류 때는 거짓으로 전환하고 10초마다 갱신한다. 기록 기능이 실패해도 수신과 ACK는 계속한다.
+
+```sql
+select case
+  when boot <> pg_postmaster_start_time() then 'restarted'
+  when observed not between statement_timestamp()-interval '30 seconds'
+       and statement_timestamp() then 'missing'
+  when connected then 'connected'
+  else 'offline'
+end as status, generation from socket_health;
+```
+
+행이 없거나 조회할 수 없으면 미확인으로 취급한다. connected는 수신기가 관찰한 연결 상태다. 무응답 중인 연결, Slack 권한과 실제 멘션 성공, Notion 쓰기 여부를 보증하지 않는다. 별도 관찰 실험은 임시 DB에서만 결합한다.

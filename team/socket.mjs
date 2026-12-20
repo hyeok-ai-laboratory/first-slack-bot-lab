@@ -1,12 +1,17 @@
 import { pool, cfg, init, slack, mock } from './api.mjs';
+import { socketHealth } from './health.mjs';
 import { parse } from './policy.mjs';
 export async function listen(emit) {
   await init();
+  const health = socketHealth(pool);
+  let session;
   let stopped = false,
     socket,
     retry,
     busy = false;
   async function connect() {
+    const observation = health.open();
+    session = observation;
     try {
       const { url } = await slack('apps.connections.open');
       if (stopped) return;
@@ -15,12 +20,19 @@ export async function listen(emit) {
       let app;
       ws.onmessage = async ({ data }) => {
         try {
+          if (stopped || socket !== ws || ws.readyState !== WebSocket.OPEN) return;
           const msg = JSON.parse(data);
           if (msg.type === 'hello') {
-            app = msg.connection_info.app_id;
+            app = msg.connection_info?.app_id;
+            if (typeof app !== 'string' || !app) {
+              ws.close();
+              return;
+            }
+            observation.hello();
             return;
           }
           if (msg.type === 'disconnect') {
+            observation.close();
             ws.close();
             return;
           }
@@ -36,8 +48,12 @@ export async function listen(emit) {
           console.warn('Envelope not acknowledged');
         }
       };
-      ws.onerror = () => ws.close();
+      ws.onerror = () => {
+        observation.close();
+        ws.close();
+      };
       ws.onclose = () => {
+        observation.close();
         if (!stopped) retry = setTimeout(connect, 3000);
       };
     } catch {
@@ -45,6 +61,7 @@ export async function listen(emit) {
     }
   }
   connect();
+  const heartbeat = setInterval(health.refresh, 10000);
   const timer = setInterval(
     async () => {
       if (busy || stopped) return;
@@ -68,6 +85,8 @@ export async function listen(emit) {
   return async () => {
     stopped = true;
     clearInterval(timer);
+    clearInterval(heartbeat);
+    session.close();
     clearTimeout(retry);
     socket?.close();
   };
