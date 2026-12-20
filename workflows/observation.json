@@ -1,0 +1,69 @@
+{
+  "name": "예약 실행과 DB 연결 관찰",
+  "active": false,
+  "settings": { "executionOrder": "v1", "saveDataSuccessExecution": "none" },
+  "nodes": [
+    {
+      "id": "manual",
+      "name": "관찰 상태 수동 확인",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 200],
+      "parameters": {}
+    },
+    {
+      "id": "read",
+      "name": "연속 관찰 시간과 공백 확인",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [320, 200],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "select state, samples::int, elapsed_seconds::int from lab26.current_report()",
+        "options": {}
+      }
+    },
+    {
+      "id": "minute",
+      "name": "매분 예약 실행",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0],
+      "parameters": { "rule": { "interval": [{ "field": "minutes", "minutesInterval": 1 }] } }
+    },
+    {
+      "id": "tick",
+      "name": "DB 수신 시각으로 관찰 기록",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [320, 0],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "select lab26.tick() as recorded",
+        "options": {}
+      }
+    },
+    {
+      "id": "scope",
+      "name": "관찰 범위",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [0, -210],
+      "parameters": {
+        "width": 670,
+        "height": 160,
+        "content": "### 예약 실행과 DB 연결만 관찰\n90초 초과 공백이나 DB 재시작 후에는 새 구간을 측정합니다. 수동 조회는 기록을 추가하지 않습니다. Slack과 Notion, 비용은 별도 확인합니다."
+      }
+    }
+  ],
+  "connections": {
+    "관찰 상태 수동 확인": {
+      "main": [[{ "node": "연속 관찰 시간과 공백 확인", "type": "main", "index": 0 }]]
+    },
+    "매분 예약 실행": {
+      "main": [[{ "node": "DB 수신 시각으로 관찰 기록", "type": "main", "index": 0 }]]
+    }
+  }
+}
