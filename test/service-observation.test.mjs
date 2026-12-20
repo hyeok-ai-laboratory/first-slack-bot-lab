@@ -135,6 +135,7 @@ test(
         for (const sql of [
           'select * from public.inbox',
           'select * from lab60.socket',
+          'select * from lab60.write_states',
           'select * from lab60.sample',
           'update lab60.socket set connected=true',
           'select * from lab60.report(now(),now())',
