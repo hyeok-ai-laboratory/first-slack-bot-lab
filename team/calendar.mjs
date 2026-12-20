@@ -122,7 +122,6 @@ export function scheduleCommand(input, now) {
       /\s*(?:(?:일정|알림|리마인더|리마인드)(?:을|를)?\s*)?(?:등록|추가|예약|설정|수정|변경|잡아|알려|옮겨|맞춰)?(?:해)?\s*(?:줘요?|주세요)?$/,
       '',
     )
-    .replace(/(?:으)?로$/, '')
     .trim();
   if (title.length > 90 || (!title && kind === '일정' && !change)) return invalid;
   return {
