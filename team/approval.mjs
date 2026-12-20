@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { pool, cfg, member, current, update, slack } from './api.mjs';
+import { schedule, validAlert, alertText } from './schedule.mjs';
 const unknown = '미확인 — 확정 회의록과 업무 상태를 확인해 주세요.';
 const uncertain =
   '반영 여부 미확인 — 중복 변경을 막기 위해 재시도하지 않았습니다. 같은 스레드에서 봇을 멘션해 결과를 요청하세요.';
@@ -166,7 +167,11 @@ async function suppress(db, e) {
 export async function processEvent(id) {
   return pendingEvent(id, async (db, e) => {
     if (!e.reply) {
-      const reply = await decide(db, e);
+      if (e.intent === 'schedule') {
+        await schedule(db, e);
+        return true;
+      }
+      const reply = e.intent === 'notify' ? alertText(e.command) : await decide(db, e);
       await db.query('update inbox set reply=$2,reply_snapshot=$3 where id=$1', [
         id,
         typeof reply === 'string' ? reply : reply.text,
@@ -203,6 +208,8 @@ async function stillCurrent(db, e) {
 export async function respond(id) {
   return pendingEvent(id, async (db, e) => {
     if (!e.reply) return false;
+    const notification = e.intent === 'notify';
+    if (notification && !(await validAlert(db, e))) return suppress(db, e);
     if (e.reply_snapshot && !(await stillCurrent(db, e))) return suppress(db, e);
     // The committed claim survives a lost response or a worker exit.
     const claimed = await db.query(
@@ -211,8 +218,8 @@ export async function respond(id) {
     );
     if (!claimed.rowCount) return false;
     const { ts } = await slack('chat.postMessage', {
-      channel: cfg.channel,
-      thread_ts: e.thread,
+      channel: notification && e.command.audience === 'personal' ? e.actor : cfg.channel,
+      thread_ts: notification ? undefined : e.thread,
       text: e.reply,
       mrkdwn: false,
       unfurl_links: false,
