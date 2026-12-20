@@ -1,0 +1,57 @@
+{
+  "name": "Notion 페이지 이동 검사",
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "nodes": [
+    {
+      "id": "start",
+      "name": "수동 실험 시작",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "sample",
+      "name": "가상 회의록과 업무 페이지 준비",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [260, 0],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "function pinned() {\n  return {\n    note: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',\n    task: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',\n    database: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',\n    source: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',\n  };\n}\nfunction samples(config) {\n  function page(id) {\n    return {\n      object: 'page',\n      id,\n      archived: false,\n      in_trash: false,\n      parent: {\n        type: 'data_source_id',\n        database_id: config.database,\n        data_source_id: config.source,\n      },\n    };\n  }\n  const rows = Array.from({ length: 9 }, () => ({\n    note: page(config.note),\n    task: page(config.task),\n  }));\n  const other = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';\n  rows[1].task.parent.data_source_id = other;\n  rows[2].note.parent.database_id = other;\n  delete rows[3].task.parent;\n  rows[4].note.archived = true;\n  rows[5].task.in_trash = true;\n  rows[6].note.parent.type = 'page_id';\n  rows[7].note.parent.data_source_id = rows[7].task.parent.data_source_id = other;\n  rows[8].task.id = config.task.toUpperCase().replaceAll('-', '');\n  return rows;\n}\nreturn samples(pinned()).map(json=>({json}));"
+      }
+    },
+    {
+      "id": "filter",
+      "name": "두 페이지의 격리 DB 소속 확인",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [540, 0],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "function pinned() {\n  return {\n    note: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',\n    task: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',\n    database: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',\n    source: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',\n  };\n}\nfunction inScope(note, task, config) {\n  function uuid(value) {\n    if (\n      typeof value !== 'string' ||\n      !/^(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(\n        value,\n      )\n    )\n      return null;\n    return value.replaceAll('-', '').toLowerCase();\n  }\n  const ids = [config?.note, config?.task, config?.database, config?.source].map(uuid);\n  if (ids.includes(null) || new Set(ids).size !== 4) return false;\n  const [noteId, taskId, database, source] = ids;\n  function matches(page, expected) {\n    return (\n      page?.object === 'page' &&\n      page.archived === false &&\n      page.in_trash === false &&\n      uuid(page.id) === expected &&\n      page.parent?.type === 'data_source_id' &&\n      uuid(page.parent.database_id) === database &&\n      uuid(page.parent.data_source_id) === source\n    );\n  }\n  return matches(note, noteId) && matches(task, taskId);\n}\nconst config=pinned();\nreturn $input.all().map(({json})=>({json:{inScope:inScope(json.note,json.task,config)}}));"
+      }
+    },
+    {
+      "id": "why",
+      "name": "실험 범위",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [180, -220],
+      "parameters": {
+        "width": 620,
+        "height": 160,
+        "content": "### 대상 격리만 검사\n지정된 DB와 데이터 소스에 두 페이지가 모두 속할 때만 true입니다. 승인을 의미하지 않으며 외부 쓰기는 없습니다."
+      }
+    }
+  ],
+  "connections": {
+    "수동 실험 시작": {
+      "main": [[{ "node": "가상 회의록과 업무 페이지 준비", "type": "main", "index": 0 }]]
+    },
+    "가상 회의록과 업무 페이지 준비": {
+      "main": [[{ "node": "두 페이지의 격리 DB 소속 확인", "type": "main", "index": 0 }]]
+    }
+  }
+}
