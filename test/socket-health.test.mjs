@@ -150,3 +150,39 @@ test(
     }
   },
 );
+
+test('수신기 종료는 지연된 첫 관찰을 마친 뒤 새 수신기에 제어권을 넘긴다', async (t) => {
+  const saved = process.env.LAB_MOCK;
+  process.env.LAB_MOCK = '1';
+  t.after(() => {
+    if (saved === undefined) delete process.env.LAB_MOCK;
+    else process.env.LAB_MOCK = saved;
+  });
+  const api = await import('../team/api.mjs');
+  const { listen } = await import('../team/socket.mjs');
+  const gate = Promise.withResolvers();
+  let inserts = 0;
+  const writes = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (new URL(url).pathname === '/auth.test')
+      return Response.json({ ok: true, user_id: 'ULABBOT', team_id: 'TLABONLY' });
+    throw Error('offline');
+  });
+  t.mock.method(api.pool, 'query', async (sql, args) => {
+    if (sql.includes('insert into socket_health')) {
+      const n = ++inserts;
+      if (n === 1) await gate.promise;
+      writes.push(n);
+      return { rows: [{ generation: n }] };
+    }
+    return { rows: [] };
+  });
+  const stop = await listen(() => {});
+  const stopped = stop().then(() => writes.push('stopped'));
+  await delay(20);
+  gate.resolve();
+  await stopped;
+  const next = await listen(() => {});
+  await next();
+  assert.deepEqual(writes, [1, 'stopped', 2]);
+});

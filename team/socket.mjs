@@ -86,8 +86,8 @@ export async function listen(emit) {
     stopped = true;
     clearInterval(timer);
     clearInterval(heartbeat);
-    session.close();
     clearTimeout(retry);
     socket?.close();
+    await session.close();
   };
 }

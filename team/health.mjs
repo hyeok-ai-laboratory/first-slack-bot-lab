@@ -38,7 +38,7 @@ export function socketHealth(pool) {
     if (!running)
       running = flush().finally(() => {
         running = undefined;
-        if (dirty) refresh();
+        if (dirty) return refresh();
       });
     return running;
   }
@@ -54,7 +54,7 @@ export function socketHealth(pool) {
           return refresh();
         },
         close() {
-          if (current !== session || session.closed) return;
+          if (current !== session || session.closed) return running;
           session.connected = false;
           session.closed = true;
           return refresh();
