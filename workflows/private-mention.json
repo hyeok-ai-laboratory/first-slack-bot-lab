@@ -1,0 +1,101 @@
+{
+  "name": "비공개 채널 멘션 수신 실험",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "name": "수동 수신 실험 시작",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "sample",
+      "name": "가상 멘션과 채널 정보 준비",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [250, 0],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "function fixtures() {\n  const channel = {\n    id: 'CLABONLY',\n    context_team_id: 'TLABONLY',\n    is_channel: true,\n    is_private: true,\n    is_member: true,\n    is_im: false,\n    is_mpim: false,\n    is_archived: false,\n    is_shared: false,\n    is_ext_shared: false,\n    is_org_shared: false,\n    is_pending_ext_shared: false,\n  };\n  const root = '1700000000.000001';\n  const event = {\n    type: 'app_mention',\n    user: 'ULABUSER',\n    channel: 'CLABONLY',\n    ts: root,\n    text: '<@ULABBOT> 회의록 반영해줘',\n  };\n  const base = {\n    type: 'event_callback',\n    team_id: 'TLABONLY',\n    api_app_id: 'ALABONLY',\n    event_id: 'EvRoot',\n    is_ext_shared_channel: false,\n    event,\n  };\n  const reply = {\n    ...base,\n    event_id: 'EvReply',\n    event: { ...event, ts: '1700000001.000002', thread_ts: root, text: '<@ULABBOT> 그 이유는?' },\n  };\n  const rejected = [\n    { team_id: 'TOTHER' },\n    { api_app_id: 'AOTHER' },\n    { is_ext_shared_channel: true },\n    { event: { ...event, user: 'UOTHER' } },\n    { event: { ...event, channel: 'COTHER' } },\n    { event: { ...event, bot_id: 'BOTHER' } },\n    { event: { ...event, channel: 'DLABDM' } },\n    { event: { ...event, text: '<@ULABBOT> 승인' } },\n  ];\n  return {\n    channel,\n    events: [\n      base,\n      reply,\n      ...rejected.map((patch, i) => ({ ...base, ...patch, event_id: 'EvBad' + i })),\n      base,\n    ],\n  };\n}\nreturn [{json:fixtures()}];"
+      }
+    },
+    {
+      "id": "filter",
+      "name": "비공개 채널과 발신자 확인",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [510, 0],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "function selectMentions(channel, events) {\n  const team = 'TLABONLY';\n  const destination = 'CLABONLY';\n  if (\n    channel?.id !== destination ||\n    channel.context_team_id !== team ||\n    channel.is_channel !== true ||\n    channel.is_private !== true ||\n    channel.is_member !== true ||\n    [\n      channel.is_im,\n      channel.is_mpim,\n      channel.is_archived,\n      channel.is_shared,\n      channel.is_ext_shared,\n      channel.is_org_shared,\n      channel.is_pending_ext_shared,\n    ].some((flag) => flag !== false)\n  )\n    return [];\n  const validTime = (value) => typeof value === 'string' && /^[0-9]{10}[.][0-9]{6}$/.test(value);\n  const accepted = [];\n  for (const envelope of events) {\n    const event = envelope?.event;\n    if (\n      envelope?.type !== 'event_callback' ||\n      envelope.team_id !== team ||\n      envelope.api_app_id !== 'ALABONLY' ||\n      envelope.is_ext_shared_channel !== false ||\n      typeof envelope.event_id !== 'string' ||\n      !/^Ev[A-Za-z0-9]+$/.test(envelope.event_id) ||\n      event?.type !== 'app_mention' ||\n      event.user !== 'ULABUSER' ||\n      event.channel !== destination ||\n      event.bot_id !== undefined ||\n      event.subtype !== undefined ||\n      !validTime(event.ts)\n    )\n      continue;\n    const thread = event.thread_ts === undefined ? event.ts : event.thread_ts;\n    if (!validTime(thread) || thread > event.ts) continue;\n    let intent;\n    if (thread === event.ts && event.text === '<@ULABBOT> 회의록 반영해줘') intent = 'preview';\n    else if (event.text === '<@ULABBOT> 그 이유는?' && thread < event.ts) intent = 'why';\n    else continue;\n    accepted.push({ event_id: envelope.event_id, channel: destination, thread_ts: thread, intent });\n  }\n  return accepted;\n}\nconst [{json},...rest]=$input.all();\nif(rest.length) throw new Error('단일 묶음 필요');\nreturn [{json:{events:selectMentions(json.channel,json.events)}}];"
+      }
+    },
+    {
+      "id": "save",
+      "name": "중복을 제외하고 수신함에 등록",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [790, 0],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "with received as (\n  insert into lab10.inbox (event_id, channel, thread_ts, intent)\n  select event_id, channel, thread_ts, intent\n  from jsonb_to_recordset($1::jsonb) as e(event_id text, channel text, thread_ts text, intent text)\n  order by event_id\n  on conflict (event_id) do nothing returning event_id\n) select count(*)::integer as inserted from received",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json.events)] }}"
+        }
+      }
+    },
+    {
+      "id": "why",
+      "name": "실험 범위",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [180, -210],
+      "parameters": {
+        "width": 780,
+        "height": 160,
+        "content": "### 외부 연결 없는 수신 실험\n가상 입력만 분류합니다. 허용된 채널과 사용자를 모두 확인한 뒤 수신함의 이벤트 키로 재전송을 제거합니다. 승인과 실제 메시지 전송은 하지 않습니다."
+      }
+    }
+  ],
+  "connections": {
+    "수동 수신 실험 시작": {
+      "main": [
+        [
+          {
+            "node": "가상 멘션과 채널 정보 준비",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "가상 멘션과 채널 정보 준비": {
+      "main": [
+        [
+          {
+            "node": "비공개 채널과 발신자 확인",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "비공개 채널과 발신자 확인": {
+      "main": [
+        [
+          {
+            "node": "중복을 제외하고 수신함에 등록",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
