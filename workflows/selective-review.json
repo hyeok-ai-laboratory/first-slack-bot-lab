@@ -1,0 +1,61 @@
+{
+  "name": "가상 업무 한 건 선택 검토와 재조회",
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "nodes": [
+    {
+      "id": "start",
+      "name": "수동 검토 시작",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "approve",
+      "name": "한 건만 승인 또는 보류·수정 요청·반려",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [300, 0],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "select proposal, outcome from lab38.consume()",
+        "options": {}
+      }
+    },
+    {
+      "id": "receipt",
+      "name": "선택한 제안과 현재 업무 상태 대조",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [630, 0],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "select state, status, revision, verified from lab8.receipt where id=$1 and $2::text not in ('denied','paused')",
+        "options": { "queryReplacement": "={{ [$json.proposal, $json.outcome] }}" }
+      }
+    },
+    {
+      "id": "scope",
+      "name": "가상 검토 경계",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [180, -240],
+      "parameters": {
+        "width": 690,
+        "height": 190,
+        "content": "### 격리 실험 전용\n수동 실행마다 미리 선택한 한 건만 처리합니다. 보류와 수정 요청은 새 제안을 따로 검토해야 합니다. 반려는 재개하지 않습니다. 오류가 나면 쓰기를 반복하지 말고 기록을 확인합니다."
+      }
+    }
+  ],
+  "connections": {
+    "수동 검토 시작": {
+      "main": [[{ "node": "한 건만 승인 또는 보류·수정 요청·반려", "type": "main", "index": 0 }]]
+    },
+    "한 건만 승인 또는 보류·수정 요청·반려": {
+      "main": [[{ "node": "선택한 제안과 현재 업무 상태 대조", "type": "main", "index": 0 }]]
+    }
+  }
+}
