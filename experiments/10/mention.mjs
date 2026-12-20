@@ -99,7 +99,7 @@ export function selectMentions(channel, events) {
     const thread = event.thread_ts === undefined ? event.ts : event.thread_ts;
     if (!validTime(thread) || thread > event.ts) continue;
     let intent;
-    if (event.text === '<@ULABBOT> 회의록 반영해줘') intent = 'preview';
+    if (thread === event.ts && event.text === '<@ULABBOT> 회의록 반영해줘') intent = 'preview';
     else if (event.text === '<@ULABBOT> 그 이유는?' && thread < event.ts) intent = 'why';
     else continue;
     accepted.push({ event_id: envelope.event_id, channel: destination, thread_ts: thread, intent });

@@ -94,3 +94,17 @@ test(
     );
   },
 );
+
+test('스레드 내부의 새 반영 요청은 원본과 내보낸 노드 모두 거부한다', () => {
+  const {
+    channel,
+    events: [root, reply],
+  } = fixtures();
+  const events = [{ ...reply, event: { ...reply.event, text: root.event.text } }];
+  assert.deepEqual(selectMentions(channel, events), []);
+  const run = new Function(
+    '$input',
+    flow.nodes.find((node) => node.id === 'filter').parameters.jsCode,
+  );
+  assert.deepEqual(run({ all: () => [{ json: { channel, events } }] }), [{ json: { events: [] } }]);
+});
