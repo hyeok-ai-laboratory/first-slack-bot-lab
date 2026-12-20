@@ -90,7 +90,7 @@ async function decide(db, e) {
     );
   if (!['approve', 'hold', 'edit'].includes(e.intent)) return '승인 대기 중입니다.';
   const shown = await db.query(
-    "select 1 from inbox where scope=$1 and thread=$2 and actor=$3 and intent='preview' and response_ts<$4 and sent is not null and not legacy_hold and received<=$5",
+    "select 1 from inbox where scope=$1 and thread=$2 and actor=$3 and intent='preview' and response_ts<$4 and sent is not null and not legacy_hold and suppressed_at is null and received<=$5",
     [...key, e.actor, e.event_ts, e.received],
   );
   if (!shown.rowCount) return '제안이 전달된 다음 다시 요청해 주세요.';
@@ -136,21 +136,35 @@ async function decide(db, e) {
   await state('applied');
   return scoped('재조회 확인 · ' + old.name + ' 상태 ' + old.after, actual);
 }
-export async function processEvent(id) {
+// Decisions and dispatch share the same lock. A close that commits first wins.
+async function pendingEvent(id, run) {
   const db = await pool.connect();
   try {
     await db.query('select pg_advisory_lock(203006)');
     const {
       rows: [e],
     } = await db.query(
-      'select * from inbox where id=$1 and scope=$2 and sent is null and sending is null and not legacy_hold',
+      'select * from inbox where id=$1 and scope=$2 and sent is null and sending is null and not legacy_hold and suppressed_at is null',
       [id, cfg.scope],
     );
     if (!e) return false;
-    if (!(await member(e.actor))) {
-      await db.query('update inbox set sent=now() where id=$1', [id]);
-      return false;
-    }
+    if (!(await member(e.actor))) return await suppress(db, e);
+    return await run(db, e);
+  } finally {
+    db.release(true);
+  }
+}
+
+async function suppress(db, e) {
+  await db.query(
+    'update inbox set suppressed_at=now() where id=$1 and scope=$2 and sent is null and sending is null',
+    [e.id, e.scope],
+  );
+  return false;
+}
+
+export async function processEvent(id) {
+  return pendingEvent(id, async (db, e) => {
     if (!e.reply) {
       const reply = await decide(db, e);
       await db.query('update inbox set reply=$2,reply_snapshot=$3 where id=$1', [
@@ -160,36 +174,55 @@ export async function processEvent(id) {
       ]);
     }
     return true;
-  } finally {
-    db.release(true);
-  }
-}
-export async function respond(id) {
-  const {
-    rows: [e],
-  } = await pool.query(
-    'select * from inbox where id=$1 and scope=$2 and sent is null and sending is null and not legacy_hold',
-    [id, cfg.scope],
-  );
-  if (!e?.reply || !(await member(e.actor))) return;
-  const valid = !e.reply_snapshot || isDeepStrictEqual(e.reply_snapshot, await current());
-  // Never replay a POST after an ambiguous result, even if this worker exits.
-  const claimed = await pool.query(
-    'update inbox set sending=now() where id=$1 and scope=$2 and sent is null and sending is null and not legacy_hold',
-    [id, cfg.scope],
-  );
-  if (!claimed.rowCount) return;
-  const { ts } = await slack('chat.postMessage', {
-    channel: cfg.channel,
-    thread_ts: e.thread,
-    text: valid ? e.reply : unknown,
-    mrkdwn: false,
-    unfurl_links: false,
-    unfurl_media: false,
   });
-  if (!/^\d{10}\.\d{6}$/.test(ts)) throw Error('Slack receipt missing');
-  await pool.query('update inbox set sent=now(), sending=null, response_ts=$2 where id=$1', [
-    id,
-    valid ? ts : null,
-  ]);
+}
+
+async function stillCurrent(db, e) {
+  const s = e.reply_snapshot;
+  if (!isDeepStrictEqual(s, await current()) || !(await member(e.actor))) return false;
+  const {
+    rows: [p],
+  } = await db.query(
+    `select state,snapshot from proposal where scope=$1 and thread=$2 and actor=$3
+       and (state='applied' or (state in ('pending','unchanged') and created>now()-interval '30 minutes'))`,
+    [e.scope, e.thread, e.actor],
+  );
+  if (!p) return false;
+  if (p.state === 'applied') {
+    if (
+      s.name !== p.snapshot.name ||
+      s.before !== p.snapshot.after ||
+      s.quote !== p.snapshot.quote ||
+      s.noteTime !== p.snapshot.noteTime
+    )
+      return false;
+  } else if (!isDeepStrictEqual(s, p.snapshot)) return false;
+  return true;
+}
+
+export async function respond(id) {
+  return pendingEvent(id, async (db, e) => {
+    if (!e.reply) return false;
+    if (e.reply_snapshot && !(await stillCurrent(db, e))) return suppress(db, e);
+    // The committed claim survives a lost response or a worker exit.
+    const claimed = await db.query(
+      'update inbox set sending=now() where id=$1 and scope=$2 and sent is null and sending is null and not legacy_hold and suppressed_at is null',
+      [id, cfg.scope],
+    );
+    if (!claimed.rowCount) return false;
+    const { ts } = await slack('chat.postMessage', {
+      channel: cfg.channel,
+      thread_ts: e.thread,
+      text: e.reply,
+      mrkdwn: false,
+      unfurl_links: false,
+      unfurl_media: false,
+    });
+    if (!/^\d{10}\.\d{6}$/.test(ts)) throw Error('Slack receipt missing');
+    await db.query('update inbox set sent=now(), sending=null, response_ts=$2 where id=$1', [
+      id,
+      ts,
+    ]);
+    return true;
+  });
 }
