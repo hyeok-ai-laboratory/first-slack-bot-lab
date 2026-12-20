@@ -1,0 +1,88 @@
+{
+  "name": "무료 한도 대기 중 장애와 복구 전달 확인",
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "nodes": [
+    {
+      "id": "start",
+      "name": "가상 시각 검사 시작",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "rules",
+      "name": "열린 업무 조회와 알림 후보 중복 제거",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [300, 0],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "select * from lab14.tick()",
+        "options": {}
+      }
+    },
+    {
+      "id": "queue",
+      "name": "현재 유효한 업무와 전달 확인된 장애의 알림 번호 조회",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [630, 0],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "select id from lab56.pending()",
+        "options": {}
+      }
+    },
+    {
+      "id": "post",
+      "name": "로컬 모의 발송기에서 상태와 권한 재확인",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [990, 0],
+      "retryOnFail": false,
+      "parameters": {
+        "method": "POST",
+        "url": "",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { id: $json.id } }}",
+        "options": { "timeout": 5000, "redirect": { "redirect": { "followRedirects": false } } }
+      }
+    },
+    {
+      "id": "scope",
+      "name": "발송 경계",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [0, -210],
+      "parameters": {
+        "width": 640,
+        "height": 160,
+        "content": "### 로컬 가상 알림 실험\n실행기가 루프백 모의 주소만 설정합니다. 업무 종료나 권한 변경 시 차단합니다. 장애 알림의 전달 확인이 없는 복구는 보내지 않습니다. 응답이 유실되면 자동 재시도하지 않습니다."
+      }
+    }
+  ],
+  "connections": {
+    "가상 시각 검사 시작": {
+      "main": [[{ "node": "열린 업무 조회와 알림 후보 중복 제거", "type": "main", "index": 0 }]]
+    },
+    "열린 업무 조회와 알림 후보 중복 제거": {
+      "main": [
+        [
+          {
+            "node": "현재 유효한 업무와 전달 확인된 장애의 알림 번호 조회",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "현재 유효한 업무와 전달 확인된 장애의 알림 번호 조회": {
+      "main": [[{ "node": "로컬 모의 발송기에서 상태와 권한 재확인", "type": "main", "index": 0 }]]
+    }
+  }
+}
