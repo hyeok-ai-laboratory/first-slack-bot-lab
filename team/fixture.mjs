@@ -1,5 +1,21 @@
 import { createServer } from 'node:http';
 import { WebSocketServer } from 'ws';
+import { target, fixtureTarget } from './target.mjs';
+const cfg = target(fixtureTarget);
+let fault;
+function page(id) {
+  const parent = { type: 'data_source_id', database_id: cfg.database, data_source_id: cfg.source };
+  const other = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+  if (fault === 'database') parent.database_id = other;
+  if (fault === 'source' && id === cfg.task) parent.data_source_id = other;
+  return {
+    object: 'page',
+    id,
+    archived: false,
+    in_trash: false,
+    parent: fault === 'missing' && id === cfg.note ? undefined : parent,
+  };
+}
 const members = ['ULABUSER', 'ULAB2', 'ULAB3', 'ULAB4', 'ULAB5', 'ULAB6'];
 const channel = 'CLABONLY',
   bot = 'ULABBOT',
@@ -48,16 +64,16 @@ const server = createServer(async (req, res) => {
     posts.push(body);
     return send({ ts: '1700000001.000001' });
   }
-  if (url === '/pages/note')
+  if (url === '/pages/' + cfg.note)
     return send({
-      object: 'page',
-      id: 'note',
+      ...page(cfg.note),
       last_edited_time: '1',
       properties: { 확정: { checkbox: confirmed }, 결정: { rich_text: text('A → 진행') } },
     });
-  if (url === '/pages/task') {
+  if (url === '/pages/' + cfg.task) {
     if (req.method === 'PATCH') {
       writes++;
+      if (fault === 'afterWrite') fault = 'source';
       status = body.properties.상태.rich_text[0].text.content;
       version++;
       if (drop) {
@@ -66,8 +82,7 @@ const server = createServer(async (req, res) => {
       }
     }
     return send({
-      object: 'page',
-      id: 'task',
+      ...page(cfg.task),
       last_edited_time: String(version),
       properties: { 제목: { type: 'title', title: text('A') }, 상태: { rich_text: text(status) } },
     });
@@ -78,7 +93,9 @@ const server = createServer(async (req, res) => {
       version++;
       confirmed = true;
       shared = false;
+      fault = undefined;
     }
+    if ('fault' in body) fault = body.fault;
     if ('confirmed' in body) confirmed = body.confirmed;
     if ('shared' in body) shared = body.shared;
     if (body.drop) drop = true;

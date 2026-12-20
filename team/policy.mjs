@@ -1,3 +1,4 @@
+import { inScope } from './target.mjs';
 export function parse(body, cfg) {
   const e = body?.event;
   if (
@@ -67,15 +68,9 @@ export function allowed(c, m, cfg, user) {
   );
 }
 export function snapshot(note, task, cfg) {
-  const id = (x) => x?.replaceAll('-', '').toLowerCase();
   if (
-    ![note, task].every(
-      (p) =>
-        p?.object === 'page' && !p.archived && !p.in_trash && p.last_edited_time && p.properties,
-    ) ||
-    id(note.id) !== id(cfg.note) ||
-    id(task.id) !== id(cfg.task) ||
-    id(note.id) === id(task.id) ||
+    !inScope(note, task, cfg) ||
+    ![note, task].every((p) => p.last_edited_time && p.properties) ||
     note.properties.확정?.checkbox !== true
   )
     return;

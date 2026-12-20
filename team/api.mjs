@@ -1,17 +1,11 @@
+import { fixtureTarget, target, readSettings } from './target.mjs';
 import pg from 'pg';
 import { readFileSync } from 'node:fs';
 import { allowed, snapshot } from './policy.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 const env = process.env;
 export const mock = env.LAB_MOCK === '1';
-const secret = mock
-  ? {}
-  : Object.fromEntries(
-      readFileSync('/run/secrets/team', 'utf8')
-        .split(/\r?\n/)
-        .filter((l) => /^[A-Z_]+=/.test(l))
-        .map((l) => [l.split('=')[0], l.slice(l.indexOf('=') + 1).trim()]),
-    );
+const secret = mock ? fixtureTarget : readSettings(readFileSync('/run/secrets/team', 'utf8'));
 const base = mock ? 'http://fixture:8080/' : 'https://slack.com/api/';
 export const pool = new pg.Pool({
   host: 'db',
@@ -50,29 +44,21 @@ export async function slack(method, data) {
 }
 export let cfg;
 export async function init() {
+  const { database, source, note, task } = target(secret);
+  const channel = mock ? 'CLABONLY' : secret.SLACK_CHANNEL;
   await pool.query(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
   const auth = await slack('auth.test');
-
-  const channel = mock ? 'CLABONLY' : secret.SLACK_CHANNEL;
-  const note = mock ? 'note' : secret.NOTION_NOTE;
-  const task = mock ? 'task' : secret.NOTION_TASK;
-  if (
-    !mock &&
-    (!/^[CG][A-Z0-9]+$/.test(channel) ||
-      ![note, task].every((x) => /^[a-f0-9-]{32,36}$/i.test(x)) ||
-      !secret.NOTION_TOKEN ||
-      !secret.SLACK_APP_TOKEN)
-  )
-    throw Error('Check team.env');
   if (!auth.user_id || !auth.team_id) throw Error('Slack identity missing');
   cfg = {
     team: auth.team_id,
     bot: auth.user_id,
     app: null,
     channel,
+    database,
+    source,
     note,
     task,
-    scope: [auth.team_id, auth.user_id, channel, note, task].join(':'),
+    scope: [auth.team_id, auth.user_id, channel, database, source, note, task].join(':'),
   };
 }
 export async function member(actor) {

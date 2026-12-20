@@ -3,6 +3,8 @@ import { pool, cfg, member, current, update, slack } from './api.mjs';
 const unknown = '미확인 — 확정 회의록과 업무 상태를 확인해 주세요.';
 const uncertain =
   '반영 여부 미확인 — 중복 변경을 막기 위해 재시도하지 않았습니다. 같은 스레드에서 봇을 멘션해 결과를 요청하세요.';
+// Responses derived from a page must still match when delivered or retried.
+const scoped = (text, snapshot) => ({ text, snapshot });
 async function decide(db, e) {
   const key = [cfg.scope, e.thread];
   const {
@@ -40,8 +42,8 @@ async function decide(db, e) {
       s.noteTime === old.noteTime
     ) {
       await state('applied');
-      if (e.intent === 'why') return evidence;
-      return '재조회 확인 · ' + old.name + ' 상태 ' + old.after;
+      if (e.intent === 'why') return scoped(evidence, s);
+      return scoped('재조회 확인 · ' + old.name + ' 상태 ' + old.after, s);
     }
     return uncertain;
   }
@@ -49,18 +51,20 @@ async function decide(db, e) {
     await state('stale');
     return '원문 또는 업무 변경, 확정 철회 또는 유효기간 만료로 중단했습니다.';
   }
-  if (e.intent === 'why') return evidence;
-  if (old.before === old.after) return old.name + ' · 변경 없음 (' + old.before + ')\n' + evidence;
+  if (e.intent === 'why') return scoped(evidence, s);
+  if (old.before === old.after)
+    return scoped(old.name + ' · 변경 없음 (' + old.before + ')\n' + evidence, s);
   if (e.intent === 'preview')
-    return (
+    return scoped(
       old.name +
-      ' · ' +
-      old.before +
-      ' → ' +
-      old.after +
-      '\n' +
-      evidence +
-      '\n30분 안에 이 스레드에서 봇을 멘션해 승인 또는 반려를 입력하세요.'
+        ' · ' +
+        old.before +
+        ' → ' +
+        old.after +
+        '\n' +
+        evidence +
+        '\n30분 안에 이 스레드에서 봇을 멘션해 승인 또는 반려를 입력하세요.',
+      s,
     );
   if (e.intent !== 'approve') return '승인 대기 중입니다.';
   const shown = await db.query(
@@ -68,9 +72,12 @@ async function decide(db, e) {
     [...key, e.actor, e.event_ts, e.received],
   );
   if (!shown.rowCount) return '제안이 전달된 다음 다시 승인해 주세요.';
-  const active = await db.query("select 1 from proposal where scope=$1 and state='writing'", [
-    cfg.scope,
-  ]);
+  // The legacy scope also ended in the task ID. Changing its parent must
+  // not make an unresolved write to that task disappear.
+  const active = await db.query(
+    "select 1 from proposal where state='writing' and right(replace(lower(scope),'-',''),33)=':' || $1",
+    [cfg.task],
+  );
   if (active.rowCount) return uncertain;
   // Commit the intent before any external write. Never replay an ambiguous PATCH.
   await state('writing');
@@ -93,7 +100,7 @@ async function decide(db, e) {
   )
     return uncertain;
   await state('applied');
-  return '재조회 확인 · ' + old.name + ' 상태 ' + old.after;
+  return scoped('재조회 확인 · ' + old.name + ' 상태 ' + old.after, actual);
 }
 export async function processEvent(id) {
   const db = await pool.connect();
@@ -112,7 +119,11 @@ export async function processEvent(id) {
     }
     if (!e.reply) {
       const reply = await decide(db, e);
-      await db.query('update inbox set reply=$2 where id=$1', [id, reply]);
+      await db.query('update inbox set reply=$2,reply_snapshot=$3 where id=$1', [
+        id,
+        typeof reply === 'string' ? reply : reply.text,
+        reply.snapshot ?? null,
+      ]);
     }
     return true;
   } finally {
@@ -127,14 +138,18 @@ export async function respond(id) {
     cfg.scope,
   ]);
   if (!e?.reply || !(await member(e.actor))) return;
+  const valid = !e.reply_snapshot || isDeepStrictEqual(e.reply_snapshot, await current());
   const { ts } = await slack('chat.postMessage', {
     channel: cfg.channel,
     thread_ts: e.thread,
-    text: e.reply,
+    text: valid ? e.reply : unknown,
     mrkdwn: false,
     unfurl_links: false,
     unfurl_media: false,
   });
   if (!/^\d{10}\.\d{6}$/.test(ts)) throw Error('Slack receipt missing');
-  await pool.query('update inbox set sent=now(), response_ts=$2 where id=$1', [id, ts]);
+  await pool.query('update inbox set sent=now(), response_ts=$2 where id=$1', [
+    id,
+    valid ? ts : null,
+  ]);
 }
