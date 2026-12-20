@@ -1,0 +1,64 @@
+{
+  "name": "질문별 스레드 인용 격리",
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "nodes": [
+    {
+      "id": "start",
+      "name": "가상 동시 질문 조회 시작",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "inputs",
+      "name": "가상 질문 여섯 건과 잘못된 조회 두 건 준비",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [270, 0],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const rows=Array.from({length:6},(_,i)=>({event:'EvLab'+i,channel:'CLABONLY',thread:'Thread'+i,actor:'User'+i}));\nreturn [...rows,{...rows[0],actor:rows[1].actor},{...rows[0],thread:rows[1].thread}].map(json=>({json}));"
+      }
+    },
+    {
+      "id": "read",
+      "name": "질문자와 원 제안 및 최신 근거 대조",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [600, 0],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "select * from lab50.answer($1,$2,$3,$4)",
+        "options": {
+          "queryBatching": "independently",
+          "queryReplacement": "={{ [$json.event, $json.channel, $json.thread, $json.actor] }}"
+        }
+      }
+    },
+    {
+      "id": "scope",
+      "name": "격리 범위와 실패 처리",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [0, -210],
+      "parameters": {
+        "width": 600,
+        "height": 150,
+        "content": "### 가상 스레드 전용\n인증이 끝났다고 가정한 이벤트별로 조회합니다. 요청자, 스레드, 원 제안 또는 최신 수집본이 다르면 인용을 비웁니다. DB 오류 시 중단하며 외부 전송은 없습니다."
+      }
+    }
+  ],
+  "connections": {
+    "가상 동시 질문 조회 시작": {
+      "main": [
+        [{ "node": "가상 질문 여섯 건과 잘못된 조회 두 건 준비", "type": "main", "index": 0 }]
+      ]
+    },
+    "가상 질문 여섯 건과 잘못된 조회 두 건 준비": {
+      "main": [[{ "node": "질문자와 원 제안 및 최신 근거 대조", "type": "main", "index": 0 }]]
+    }
+  }
+}
