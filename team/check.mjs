@@ -160,4 +160,37 @@ if (rounds === 1) {
     assert(result.posts[0].text.includes('재조회 확인'));
   }
   console.log('hold, edit, delayed request, withdrawal, scope, fresh approval OK; writes 1');
+
+  const connectionRoot = newRequest();
+  const before = await send([connectionRoot], { reset: true });
+  assert(before.posts[0].text.includes('대기 → 진행'));
+  const approval = event(0, '승인', connectionRoot.ts);
+  await control({ events: [approval], loseAck: true });
+  const reconnected = await wait(
+    (r) =>
+      r.droppedAcks === before.droppedAcks + 1 &&
+      r.connections > before.connections &&
+      r.connected === 1 &&
+      r.count >= before.count + 1,
+    before.count,
+  );
+  assert.equal(reconnected.acks, before.acks);
+  assert.equal(reconnected.writes, before.writes + 1);
+  assert.equal(reconnected.count, before.count + 1);
+  assert.equal(reconnected.posts[0].channel, 'CLABONLY');
+  assert.equal(reconnected.posts[0].thread_ts, connectionRoot.ts);
+  assert(reconnected.posts[0].text.includes('재조회 확인'));
+  count = reconnected.count;
+  await control({ events: [approval], redelivery: true });
+  const retried = await wait((r) => r.lastAck === 'Retry' + approval.id, count);
+  assert.equal(retried.acks, before.acks + 1);
+  assert.equal(retried.count, count);
+  // The fresh event travels through the worker behind the replayed envelope.
+  const lookup = await send([event(0, '결과', connectionRoot.ts)]);
+  assert.equal(lookup.writes, before.writes + 1);
+  assert.equal(lookup.status, '진행');
+  assert(lookup.posts[0].text.includes('재조회 확인'));
+  console.log(
+    'socket ACK dropped 1, reconnected, replay acknowledged, approval replies 1, writes 1, readback OK',
+  );
 }

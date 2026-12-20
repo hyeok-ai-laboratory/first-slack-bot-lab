@@ -33,6 +33,9 @@ let decision = '진행',
 const posts = [],
   acks = [];
 const sockets = new Set();
+let loseAck,
+  droppedAcks = 0,
+  connections = 0;
 const server = createServer(async (req, res) => {
   const url = req.url.split('?')[0];
   let raw = '';
@@ -110,7 +113,8 @@ const server = createServer(async (req, res) => {
     if ('shared' in body) shared = body.shared;
     if (body.drop) drop = true;
     for (const e of body.events ?? []) {
-      const envelope_id = 'Envelope' + e.id;
+      const envelope_id = (body.redelivery ? 'Retry' : 'Envelope') + e.id;
+      if (body.loseAck) loseAck = envelope_id;
       for (const ws of sockets)
         ws.send(
           JSON.stringify({
@@ -138,6 +142,9 @@ const server = createServer(async (req, res) => {
       writes,
       status,
       connected: sockets.size,
+      connections,
+      droppedAcks,
+      lastAck: acks.at(-1),
       acks: acks.length,
       count: posts.length,
       posts: posts.slice(body.from ?? posts.length),
@@ -146,9 +153,19 @@ const server = createServer(async (req, res) => {
   res.writeHead(404).end();
 });
 new WebSocketServer({ server }).on('connection', (ws) => {
+  connections++;
   sockets.add(ws);
   ws.send(JSON.stringify({ type: 'hello', connection_info: { app_id: app } }));
-  ws.on('message', (b) => acks.push(JSON.parse(b).envelope_id));
+  ws.on('message', (b) => {
+    const { envelope_id } = JSON.parse(b);
+    if (loseAck && envelope_id === loseAck) {
+      loseAck = undefined;
+      droppedAcks++;
+      ws.terminate();
+      return;
+    }
+    acks.push(envelope_id);
+  });
   ws.on('close', () => sockets.delete(ws));
 });
 server.listen(8080);
