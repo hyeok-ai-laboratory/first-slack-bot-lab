@@ -14,10 +14,21 @@ create table lab60.sample (
   posts integer not null,
   writes integer not null
 );
-create view lab60.pending as
+-- Mirror the worker's five attempts and 90s lease. Give a due item
+-- one full lease of queueing time unless no further attempts remain.
+create function lab60.pending_at(at_time timestamptz)
+returns table(posts integer, writes integer)
+language sql stable set search_path=pg_catalog as $$
   select (select count(*)::int from public.inbox
-            where sent is null and (sending is not null or legacy_hold)) as posts,
+            where sent is null and (
+              sending is not null or legacy_hold or
+              (suppressed_at is null and (
+                attempts is null or next_try is null or
+                (attempts >= 5 and next_try <= at_time) or
+                next_try <= at_time - interval '90 seconds'
+              )))) as posts,
          (select count(*)::int from public.proposal where state='writing') as writes;
+$$;
 
 -- Keep the socket and queue evidence that existed when the DB pulse arrived.
 create function lab60.capture() returns trigger
@@ -25,7 +36,7 @@ language plpgsql set search_path=pg_catalog as $$
 begin
   insert into lab60.sample
     select new.seq,s.generation,s.connected,p.posts,p.writes
-    from lab60.pending p left join lab60.socket s on s.boot=new.boot
+    from lab60.pending_at(new.observed) p left join lab60.socket s on s.boot=new.boot
       and s.observed between new.observed-interval '30 seconds' and new.observed;
   return new;
 end;
@@ -76,7 +87,7 @@ language sql stable set search_path=pg_catalog as $$
     when db.state='coverage_24h' and h.elapsed>=86400 and h.samples>=1441 then 'sampled_24h'
     else 'collecting' end,
     h.samples,h.elapsed,h.missing,h.offline,p.posts,p.writes
-  from lab26.report(at_time,server_start) db cross join summary h cross join lab60.pending p
+  from lab26.report(at_time,server_start) db cross join summary h cross join lab60.pending_at(at_time) p
   left join latest l on true
   left join lab60.socket s on s.boot=server_start
     and s.observed between at_time-interval '30 seconds' and at_time;
@@ -87,7 +98,7 @@ returns table(db_state text, service_state text, clean_samples bigint, clean_sec
 language sql stable security definer set search_path=pg_catalog as $$
   select * from lab60.report(statement_timestamp(),pg_postmaster_start_time());
 $$;
-revoke execute on function lab60.capture(), lab60.report(timestamptz,timestamptz),
+revoke execute on function lab60.pending_at(timestamptz), lab60.capture(), lab60.report(timestamptz,timestamptz),
   lab60.current_report() from public;
 grant usage on schema lab60 to workflow;
 grant execute on function lab60.current_report() to workflow;

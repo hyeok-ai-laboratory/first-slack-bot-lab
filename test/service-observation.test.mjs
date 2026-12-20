@@ -138,6 +138,7 @@ test(
           'select * from lab60.sample',
           'update lab60.socket set connected=true',
           'select * from lab60.report(now(),now())',
+          'select * from lab60.pending_at(now())',
         ])
           await assert.rejects(c.query(sql), { code: '42501' });
       } finally {
@@ -160,4 +161,86 @@ test('시계 역행 직후 첫 정상 기록의 경과 시간은 0초다', { ski
     await sample(pool, 2, 2);
     assert.equal((await report(pool, 2)).clean_seconds, '60');
   }),
+);
+
+test(
+  '5회 소진과 정체가 있으면 24시간 통과를 차단하고 복구 후 다시 센다',
+  { skip: !available },
+  () =>
+    observe(async ({ pool }) => {
+      await pool.query(
+        `insert into inbox(attempts,next_try) values(5,'2001-01-01 UTC'),(0,'2001-01-01 UTC')`,
+      );
+      await sample(pool, 0, 1440);
+      const stalled = await report(pool, 1440);
+      assert.deepEqual(
+        [stalled.db_state, stalled.service_state, stalled.clean_samples, stalled.pending_posts],
+        ['coverage_24h', 'unconfirmed', '0', 2],
+      );
+      console.log(
+        'synthetic',
+        stalled.db_state,
+        stalled.service_state,
+        stalled.clean_samples,
+        stalled.pending_posts,
+      );
+      await pool.query(
+        "update inbox set suppressed_at='2001-01-02 UTC' where attempts=5;update inbox set sent='2001-01-02 UTC' where attempts=0",
+      );
+      const resolved = await report(pool, 1440);
+      assert.deepEqual([resolved.service_state, resolved.pending_posts], ['unconfirmed', 0]);
+      await sample(pool, 1441, 1441);
+      const recovered = await report(pool, 1441);
+      assert.deepEqual(
+        [recovered.service_state, recovered.clean_samples, recovered.clean_seconds],
+        ['collecting', '1', '0'],
+      );
+    }),
+);
+
+test(
+  '재처리 기한, 정체 경계와 의도적 억제를 현재 조회와 표본에서 동일하게 계산한다',
+  { skip: !available },
+  () =>
+    observe(async ({ pool }) => {
+      const db = await pool.connect();
+      try {
+        for (const [attempts, seconds, expected] of [
+          [5, -1, 0],
+          [5, 0, 1],
+          [4, 0, 0],
+          [0, 89.999, 0],
+          [0, 90, 1],
+          [1, 91, 1],
+          [null, 0, 1],
+          [0, null, 1],
+        ]) {
+          await db.query('begin');
+          try {
+            await db.query(
+              `insert into inbox(attempts,next_try) values($1,'2001-01-01 UTC'::timestamptz-$2*interval '1 second')`,
+              [attempts, seconds],
+            );
+            await db.query(
+              `insert into inbox(attempts,next_try,sent,suppressed_at) values
+                 (5,'2000-12-31 UTC',now(),null),(5,'2000-12-31 UTC',null,now())`,
+            );
+            await sample(db, 0, 0);
+            const r = await report(db, 0);
+            const {
+              rows: [s],
+            } = await db.query('select posts from lab60.sample');
+            assert.deepEqual(
+              [r.pending_posts, s.posts],
+              [expected, expected],
+              JSON.stringify([attempts, seconds]),
+            );
+          } finally {
+            await db.query('rollback');
+          }
+        }
+      } finally {
+        db.release();
+      }
+    }),
 );

@@ -7,7 +7,8 @@ export function observe(run, teamSchema) {
       await lab.pool.query(
         teamSchema ??
           `
-      create table inbox(sent timestamptz,sending timestamptz,legacy_hold boolean not null default false);
+      create table inbox(sent timestamptz,sending timestamptz,legacy_hold boolean not null default false,
+        attempts integer default 0,next_try timestamptz default now(),suppressed_at timestamptz);
       create table proposal(state text not null);`,
       );
       await lab.pool.query(readFileSync(new URL('./service.sql', import.meta.url), 'utf8'));
