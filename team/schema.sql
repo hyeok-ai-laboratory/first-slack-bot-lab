@@ -7,6 +7,7 @@ alter table inbox add column if not exists event_ts text;
 alter table inbox add column if not exists response_ts text;
 alter table inbox add column if not exists reply_snapshot jsonb;
 alter table inbox add column if not exists sending timestamptz;
+alter table inbox add column if not exists suppressed_at timestamptz;
 -- Run only on the first upgrade. A normal restart must preserve new retries.
 do $upgrade$
 begin

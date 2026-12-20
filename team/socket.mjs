@@ -52,7 +52,7 @@ export async function listen(emit) {
       try {
         const { rows } = await pool.query(
           `update inbox set next_try=now()+interval '90 seconds', attempts=attempts+1
- where id=(select id from inbox where scope=$1 and sent is null and sending is null and not legacy_hold and attempts<5 and next_try<=now()
+ where id=(select id from inbox where scope=$1 and sent is null and sending is null and not legacy_hold and suppressed_at is null and attempts<5 and next_try<=now()
  order by received,id for update skip locked limit 1) returning id`,
           [cfg.scope],
         );

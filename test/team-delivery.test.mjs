@@ -22,6 +22,7 @@ test(
     let decision = '진행',
       noteTime = '2030-01-01T00:00:00.000Z',
       drop = false,
+      withdrawOnRead = false,
       moved = false,
       writes = 0;
     const text = (plain_text) => [{ type: 'text', plain_text }];
@@ -61,6 +62,7 @@ test(
           });
         case '/pages/' + cfg.task:
           if (opts.method === 'PATCH') writes++;
+          if (withdrawOnRead) channel.is_private = false;
           if (moved) parent.database_id = cfg.source;
           return ok({
             ...page,
@@ -111,16 +113,59 @@ test(
           await event('EvDeny', 'lost', 'approve');
           await respond('EvDeny');
           assert.match(posts.at(-1), /제안이 전달된 다음/);
+          await t.test('반려한 제안의 대기 중 인용은 다시 전송하지 않는다', async () => {
+            await event('EvReady', 'ready', 'preview');
+            await respond('EvReady');
+            await event('EvWhy', 'ready', 'why');
+            await event('EvReject', 'ready', 'reject');
+            await respond('EvReject');
+            assert.match(posts.at(-1), /반려했습니다/);
+            const count = posts.length;
+            await respond('EvWhy');
+            await respond('EvWhy');
+            assert.equal(posts.length, count);
+            assert.equal(await processEvent('EvWhy'), false);
+          });
           await event('EvPreview', 'a', 'preview');
           moved = true;
           assert.equal(await processEvent('EvPreview'), true);
+          const beforeMove = posts.length;
           await respond('EvPreview');
-          assert.match(posts.at(-1), /미확인/);
-          assert.doesNotMatch(posts.at(-1), /A → 진행|https/);
+          assert.equal(posts.length, beforeMove);
           moved = false;
           await event('EvApprove', 'a', 'approve');
           await respond('EvApprove');
           assert.match(posts.at(-1), /제안이 전달된 다음/);
+          await t.test(
+            '권한 상실과 만료, 원문 변경을 구분하고 재시작 뒤에도 재생하지 않는다',
+            async () => {
+              await event('EvPrivate', 'private', 'preview');
+              await event('EvExpiry', 'expiry', 'preview');
+              await event('EvChange', 'change', 'preview');
+              const count = posts.length;
+              withdrawOnRead = true;
+              await respond('EvPrivate');
+              withdrawOnRead = false;
+              channel.is_private = true;
+              await pool.query(
+                "update proposal set created=now()-interval '31 minutes' where thread='expiry'",
+              );
+              await respond('EvExpiry');
+              decision = '완료';
+              await respond('EvChange');
+              decision = '진행';
+              await reboot();
+              for (const id of ['EvPrivate', 'EvExpiry', 'EvChange']) {
+                await respond(id);
+                const result = await pool.query(
+                  'select 1 from inbox where id=$1 and sent is null and sending is null and response_ts is null and suppressed_at is not null',
+                  [id],
+                );
+                assert.equal(result.rowCount, 1);
+              }
+              assert.equal(posts.length, count);
+            },
+          );
           await event('EvNext', 'b', 'preview');
           await respond('EvNext');
           assert.match(posts.at(-1), /A → 진행/);
