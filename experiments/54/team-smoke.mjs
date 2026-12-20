@@ -1,0 +1,141 @@
+// Optional disposable checkout with the team directory from PR #53.
+import assert from 'node:assert/strict';
+import { fixtures } from '../10/mention.mjs';
+import { refresh } from '../18/setup.mjs';
+import { pages, withdrawn } from '../48/sample.mjs';
+import { isolated, ask } from '../50/search.mjs';
+import { edited, install } from './setup.mjs';
+import { reader } from './smoke.mjs';
+
+process.env.LAB_MOCK = '1';
+const api = await import('../../team/api.mjs');
+const { parse } = await import('../../team/policy.mjs');
+const { processEvent, respond } = await import('../../team/approval.mjs');
+const {
+  channel,
+  events: [root, why],
+} = fixtures();
+const posts = [];
+const rich = (plain_text) => [{ type: 'text', plain_text }];
+const original = globalThis.fetch;
+globalThis.fetch = async (url, options) => {
+  const endpoint = new URL(url);
+  assert.equal(endpoint.origin, 'http://fixture:8080');
+  const ok = (data) => Response.json({ ok: true, ...data });
+  const cfg = api.cfg;
+  switch (endpoint.pathname) {
+    case '/auth.test':
+      return ok({ team_id: root.team_id, user_id: 'ULABBOT' });
+    case '/conversations.info':
+      return ok({ channel });
+    case '/conversations.members':
+      return ok({ members: [cfg.bot, root.event.user] });
+    case '/chat.postMessage': {
+      const body = JSON.parse(options.body);
+      assert.equal(body.channel, channel.id);
+      assert.equal(body.thread_ts, root.event.ts);
+      posts.push(body.text);
+      return ok({ ts: '1700000000.000002' });
+    }
+  }
+  assert.equal(options.method, 'GET');
+  const note = endpoint.pathname === '/pages/' + cfg.note;
+  if (!note) assert.equal(endpoint.pathname, '/pages/' + cfg.task);
+  return ok({
+    object: 'page',
+    id: note ? cfg.note : cfg.task,
+    archived: false,
+    in_trash: false,
+    last_edited_time: edited,
+    parent: { type: 'data_source_id', database_id: cfg.database, data_source_id: cfg.source },
+    properties: note
+      ? { 확정: { checkbox: true }, 결정: { rich_text: rich(pages[0].decision) } }
+      : { 제목: { type: 'title', title: rich('A') }, 상태: { rich_text: rich('대기') } },
+  });
+};
+
+try {
+  await isolated(async (lab) => {
+    const { pool, config } = lab;
+    Object.assign(api.pool.options, config);
+    try {
+      await api.init();
+      const { scope, note } = api.cfg;
+      async function receive(body) {
+        const e = parse(body, { ...api.cfg, app: root.api_app_id });
+        assert(e);
+        await pool.query(
+          'insert into inbox(id,scope,thread,actor,intent,event_ts) values($1,$2,$3,$4,$5,$6)',
+          [e.id, scope, e.thread, e.actor, e.intent, e.ts],
+        );
+        assert(await processEvent(e.id));
+        return e;
+      }
+      const proposal = await receive(root);
+      assert(await respond(proposal.id));
+      await pool.query(
+        "insert into lab50.root(channel,thread,actor,source,revision,quote) values($1,$2,$3,'A',2,$4)",
+        [channel.id, proposal.thread, proposal.actor, pages[0].decision],
+      );
+      async function question(event) {
+        const { thread, actor } = await receive({ ...why, event_id: event });
+        assert(await ask(lab, { event, thread, actor, channel: channel.id }, [1, 0]));
+      }
+      // A second collection invalidates the search ticket even with identical pages.
+      await question('EvControl');
+      assert.equal(await refresh(pool, pages), 'ready');
+      assert(await respond('EvControl'));
+      assert.equal(posts.length, 2);
+      await install(pool, scope, note);
+      for (const id of ['EvNow', 'EvOld', 'EvLate']) await question(id);
+      const read = await reader(lab);
+      const batch = read();
+      assert.deepEqual(batch, [{ id: 'EvLate' }, { id: 'EvNow' }, { id: 'EvOld' }]);
+      const replies = await Promise.all(Array.from({ length: 6 }, () => respond(batch[1].id)));
+      assert.equal(replies.filter(Boolean).length, 1);
+      assert.equal(posts.length, 3);
+      assert.equal(posts[2], posts[1]);
+      assert.match(posts[2], /“A → 진행”/);
+      assert.equal(await refresh(pool, pages), 'ready');
+      assert.equal(await respond(batch[2].id), false);
+      await question('EvWithdrawn');
+      await question('EvClosing');
+      const fresh = read();
+      assert.deepEqual(fresh, [{ id: 'EvClosing' }, { id: 'EvWithdrawn' }]);
+      assert.equal(await refresh(pool, withdrawn), 'ready');
+      for (const { id } of [batch[0], fresh[1]]) assert.equal(await respond(id), false);
+      const reject = await receive({
+        ...why,
+        event_id: 'EvReject',
+        event: { ...why.event, ts: '1700000002.000003', text: '<@ULABBOT> 반려' },
+      });
+      assert(await respond(reject.id));
+      assert.match(posts.at(-1), /반려했습니다/);
+      assert.equal(await respond(fresh[0].id), false);
+      assert.equal(posts.length, 4);
+      assert.equal(
+        (
+          await pool.query(
+            "select id from inbox where suppressed_at is not null and id='EvClosing'",
+          )
+        ).rowCount,
+        1,
+      );
+      assert.equal(
+        (
+          await pool.query(
+            'select id from inbox where sent is null and sending is null and response_ts is null and suppressed_at is null',
+          )
+        ).rowCount,
+        3,
+      );
+      console.log(
+        'recollected control posts 1, guarded 0, valid 1/6, withdrawn 0, closed 0, unclaimed 3',
+      );
+    } finally {
+      await api.pool.end();
+    }
+  });
+} finally {
+  globalThis.fetch = original;
+}
