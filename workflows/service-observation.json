@@ -1,0 +1,69 @@
+{
+  "name": "가상 봇의 DB와 소켓 관찰",
+  "active": false,
+  "settings": { "executionOrder": "v1", "saveDataSuccessExecution": "none" },
+  "nodes": [
+    {
+      "id": "manual",
+      "name": "관찰 상태 수동 확인",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 200],
+      "parameters": {}
+    },
+    {
+      "id": "read",
+      "name": "DB와 소켓 상태 및 미확인 건수 대조",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [320, 200],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "select db_state, service_state, clean_samples::int, clean_seconds::int, missing::int, offline::int, pending_posts, pending_writes from lab60.current_report()",
+        "options": {}
+      }
+    },
+    {
+      "id": "minute",
+      "name": "매분 예약 실행",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0],
+      "parameters": { "rule": { "interval": [{ "field": "minutes", "minutesInterval": 1 }] } }
+    },
+    {
+      "id": "tick",
+      "name": "DB 수신 시각으로 관찰 기록",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [320, 0],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "select lab26.tick() as recorded",
+        "options": {}
+      }
+    },
+    {
+      "id": "scope",
+      "name": "관찰 범위",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [0, -210],
+      "parameters": {
+        "width": 670,
+        "height": 160,
+        "content": "### 가상 봇 관찰\nDB 기록마다 최근 30초 이내의 소켓 상태와 미확인 건수를 저장합니다. 조회 시에는 집계만 반환합니다. 실서비스와 비용은 별도 검증이 필요합니다."
+      }
+    }
+  ],
+  "connections": {
+    "관찰 상태 수동 확인": {
+      "main": [[{ "node": "DB와 소켓 상태 및 미확인 건수 대조", "type": "main", "index": 0 }]]
+    },
+    "매분 예약 실행": {
+      "main": [[{ "node": "DB 수신 시각으로 관찰 기록", "type": "main", "index": 0 }]]
+    }
+  }
+}
