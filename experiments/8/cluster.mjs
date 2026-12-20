@@ -28,7 +28,25 @@ export async function cluster(run, schema = new URL('./approval.sql', import.met
     ssl: false,
     connectionTimeoutMillis: 5000,
   };
-  let pool = new pg.Pool(config);
+  // Pool.end() can resolve before the underlying clients emit their end events.
+  const closing = new Set();
+  function openPool() {
+    const pool = new pg.Pool(config);
+    pool.on('connect', (client) => {
+      const done = new Promise((resolve) => client.once('end', resolve));
+      closing.add(done);
+      done.then(() => closing.delete(done));
+    });
+    return pool;
+  }
+  let pool = openPool();
+  async function stop() {
+    await pool.end();
+    await Promise.all(closing);
+    if (started) ctl('stop', '-m', 'fast');
+    started = false;
+  }
+
   const env = { PATH: bin + ':' + process.env.PATH, HOME: home, LC_ALL: 'C' };
   const ctl = (...args) =>
     execFileSync(join(bin, 'pg_ctl'), ['-D', data, '-w', ...args], { cwd: home, env });
@@ -64,18 +82,15 @@ export async function cluster(run, schema = new URL('./approval.sql', import.met
     started = true;
     await pool.query(readFileSync(schema, 'utf8'));
     async function restart() {
-      await pool.end();
-      ctl('stop', '-m', 'fast');
-      started = false;
-      pool = new pg.Pool(config);
+      await stop();
+      pool = openPool();
       start();
       started = true;
       return pool;
     }
     await run({ pool, home, config, restart });
   } finally {
-    await pool.end();
-    if (started) ctl('stop', '-m', 'fast');
+    await stop();
     rmSync(home, { recursive: true, force: true });
   }
 }

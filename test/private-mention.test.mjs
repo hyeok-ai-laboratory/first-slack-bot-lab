@@ -73,7 +73,17 @@ test(
         await assert.rejects(run([{ ...root, event_id: 'EvOther', channel: 'COTHER' }]), {
           code: '23514',
         });
+        // Reproduce a slow socket close after the pool has removed its idle clients.
+        const client = await pool.connect();
+        const end = client.end.bind(client);
+        let closed = false;
+        client.once('end', () => {
+          closed = true;
+        });
+        client.end = (callback) => setTimeout(() => end(callback), 80);
+        client.release();
         pool = await restart();
+        assert.equal(closed, true);
         assert.equal(await run(rows), 0);
         assert.deepEqual((await pool.query('select * from lab10.inbox order by event_id')).rows, [
           follow,
