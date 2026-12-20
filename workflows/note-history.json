@@ -1,0 +1,77 @@
+{
+  "name": "회의록 수집 이력과 확정본 보호",
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "nodes": [
+    {
+      "id": "trigger",
+      "name": "가상 수집 시작",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "begin",
+      "name": "수집 번호 발급과 인용 중지",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [270, 0],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "select lab16.begin_read('manual')::text as ticket",
+        "options": {}
+      }
+    },
+    {
+      "id": "read",
+      "name": "격리된 두 가상 문서 조회",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [540, 0],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "select $1::text as ticket, coalesce(jsonb_agg(s order by id),'[]'::jsonb) as pages from lab16.source s",
+        "options": { "queryReplacement": "={{ [$json.ticket] }}" }
+      }
+    },
+    {
+      "id": "save",
+      "name": "누락과 버전 충돌 검사 후 이력 저장",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [810, 0],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "select lab16.finish_read($1::bigint,$2::jsonb) as outcome",
+        "options": { "queryReplacement": "={{ [$json.ticket, JSON.stringify($json.pages)] }}" }
+      }
+    },
+    {
+      "id": "note",
+      "name": "재시도 경계",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [190, -220],
+      "parameters": {
+        "width": 920,
+        "height": 170,
+        "content": "### 한 번에 두 문서 검증\n조회가 중단되면 인용을 멈춥니다. 새 수집 번호로 전체를 다시 읽습니다. 이전 실행은 새 결과를 덮어쓸 수 없습니다. ready 외 결과는 반영하지 않습니다. 이 실험에는 Notion 인증과 외부 발송이 없습니다."
+      }
+    }
+  ],
+  "connections": {
+    "가상 수집 시작": {
+      "main": [[{ "node": "수집 번호 발급과 인용 중지", "type": "main", "index": 0 }]]
+    },
+    "수집 번호 발급과 인용 중지": {
+      "main": [[{ "node": "격리된 두 가상 문서 조회", "type": "main", "index": 0 }]]
+    },
+    "격리된 두 가상 문서 조회": {
+      "main": [[{ "node": "누락과 버전 충돌 검사 후 이력 저장", "type": "main", "index": 0 }]]
+    }
+  }
+}
