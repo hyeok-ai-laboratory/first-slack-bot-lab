@@ -1,3 +1,4 @@
+import { target, fixtureTarget, readSettings } from '../team/target.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fixtures, selectMentions } from '../experiments/10/mention.mjs';
@@ -11,8 +12,7 @@ const cfg = {
   team: root.team_id,
   channel: channel.id,
   bot: 'ULABBOT',
-  note: 'n',
-  task: 't',
+  ...target(fixtureTarget),
 };
 const users = ['ULABUSER', 'ULAB2', 'ULAB3', 'ULAB4', 'ULAB5', 'ULAB6'];
 const group = { members: [...users, cfg.bot] };
@@ -63,20 +63,41 @@ test('팀·앱·채널 및 스레드 바인딩', () => {
 });
 test('원문 한 줄과 업무명이 일치하는 확정 문서만 허용한다', () => {
   const text = (plain_text) => [{ type: 'text', plain_text }];
-  const base = { object: 'page', last_edited_time: 't' };
+  const base = {
+    object: 'page',
+    last_edited_time: 't',
+    archived: false,
+    in_trash: false,
+    parent: {
+      type: 'data_source_id',
+      database_id: fixtureTarget.NOTION_DATABASE,
+      data_source_id: fixtureTarget.NOTION_DATA_SOURCE,
+    },
+  };
   const note = {
     ...base,
-    id: 'n',
+    id: fixtureTarget.NOTION_NOTE,
     properties: { 확정: { checkbox: true }, 결정: { rich_text: text('A → 진행') } },
   };
   const task = {
     ...base,
-    id: 't',
+    id: cfg.task,
     properties: { 이름: { type: 'title', title: text('A') }, 상태: { rich_text: text('대기') } },
   };
   assert.equal(snapshot(note, task, cfg).before, '대기');
   for (const patch of [{ archived: true }, { in_trash: true }, { id: 'other' }])
     assert(!snapshot({ ...note, ...patch }, task, cfg));
+  for (const field of ['database_id', 'data_source_id', 'type']) {
+    for (const value of [null, undefined, 123, 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee']) {
+      const parent = { ...base.parent, [field]: value };
+      assert(!snapshot({ ...note, parent }, task, cfg));
+      assert(!snapshot(note, { ...task, parent }, cfg));
+      assert(!snapshot({ ...note, parent }, { ...task, parent }, cfg));
+    }
+  }
+  assert(!snapshot({ ...note, parent: null }, task, cfg));
+  assert(!snapshot(note, { ...task, in_trash: undefined }, cfg));
+  assert(!snapshot(task, note, cfg));
   for (const quote of ['B → 진행', 'A → 진행\nA → 완료', 'A → 임의'])
     assert(
       !snapshot(
@@ -85,4 +106,32 @@ test('원문 한 줄과 업무명이 일치하는 확정 문서만 허용한다'
         cfg,
       ),
     );
+});
+test('격리 대상의 설정 누락, 중복, 잘못된 하이픈을 시작 전에 거부한다', () => {
+  for (const key of Object.keys(fixtureTarget)) {
+    for (const value of [null, undefined, '', '-'.repeat(32), fixtureTarget[key] + '-']) {
+      assert.throws(() => target({ ...fixtureTarget, [key]: value }), /Check Notion/);
+    }
+  }
+  assert.throws(
+    () => target({ ...fixtureTarget, NOTION_TASK: cfg.note.toUpperCase() }),
+    /Check Notion/,
+  );
+  assert.deepEqual(
+    target({ ...fixtureTarget, NOTION_TASK: cfg.task.toUpperCase() }),
+    target(fixtureTarget),
+  );
+});
+
+test('실행기와 봇이 같은 설정을 검사하고 중복 키를 거부한다', () => {
+  const lines = Object.entries({
+    ...fixtureTarget,
+    SLACK_CHANNEL: 'CLABONLY',
+    SLACK_APP_TOKEN: 'fake',
+    SLACK_BOT_TOKEN: 'fake',
+    NOTION_TOKEN: 'fake',
+  }).map(([k, v]) => k + '=' + v);
+  assert.deepEqual(target(readSettings(lines.join('\r\n'))), target(fixtureTarget));
+  assert.throws(() => readSettings(lines.slice(1).join('\n')), /Check Notion/);
+  assert.throws(() => readSettings([...lines, lines[0]].join('\n')), /Duplicate/);
 });

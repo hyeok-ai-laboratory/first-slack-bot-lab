@@ -1,3 +1,4 @@
+import { readSettings } from './target.mjs';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { writeFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -5,17 +6,7 @@ mkdirSync('.local', { recursive: true, mode: 0o700 });
 const action = process.argv[2];
 const live = ['live', 'stop-live', 'live-logs'].includes(action);
 if (action === 'live') {
-  const data = readFileSync('.local/team.env', 'utf8');
-  for (const k of [
-    'SLACK_APP_TOKEN',
-    'SLACK_BOT_TOKEN',
-    'SLACK_CHANNEL',
-    'NOTION_TOKEN',
-    'NOTION_NOTE',
-    'NOTION_TASK',
-  ]) {
-    if (!new RegExp('^' + k + '=\\S+', 'm').test(data)) throw Error('Missing ' + k);
-  }
+  readSettings(readFileSync('.local/team.env', 'utf8'));
 }
 const name = live ? 'toast-private' : 'toast-six';
 const path = '.local/' + name + '.env';

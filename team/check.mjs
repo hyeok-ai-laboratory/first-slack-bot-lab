@@ -96,4 +96,32 @@ if (rounds === 1) {
   await reply(b, '승인', 1, '중단', { confirmed: false });
   await reply(c, '승인', 2, '중단', { reset: true });
   console.log('ownership, evidence, reject, withdrawal, drift OK');
+
+  for (const fault of ['database', 'source', 'missing']) {
+    const blocked = event(0, '회의록 반영해줘');
+    const preview = await send([blocked], { reset: true, fault });
+    assert(!preview.posts[0].text.includes('A → 진행'));
+    await reply(blocked, '승인', 0, '제안이 없습니다');
+    const moved = event(0, '회의록 반영해줘');
+    assert((await send([moved], { reset: true })).posts[0].text.includes('A → 진행'));
+    await reply(moved, '승인', 0, '중단', { fault });
+    await reply(moved, '승인', 0, '종료', { fault: null });
+  }
+  const uncertain = event(0, '회의록 반영해줘');
+  await send([uncertain], { reset: true });
+  for (const [cmd, opts] of [
+    ['승인', { fault: 'afterWrite', drop: true }],
+    ['승인', {}],
+    ['결과', {}],
+    ['그 이유는?', {}],
+  ]) {
+    const r = await send([event(0, cmd, uncertain.ts)], opts);
+    assert.equal(r.writes, final.writes + 1);
+    assert(r.posts[0].text.includes('미확인'));
+    assert(!r.posts[0].text.includes('A → 진행'));
+  }
+  const restored = await send([event(0, '결과', uncertain.ts)], { fault: null });
+  assert.equal(restored.writes, final.writes + 1);
+  assert(restored.posts[0].text.includes('재조회 확인'));
+  console.log('scope failures: 6 blocked, ambiguous write: 1, retries: 0, readback OK');
 }
