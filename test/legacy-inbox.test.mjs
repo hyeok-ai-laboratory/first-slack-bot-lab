@@ -6,6 +6,9 @@ import { fixtures } from '../experiments/10/mention.mjs';
 
 const schema = new URL('../team/schema.sql', import.meta.url);
 const migrate = readFileSync(schema, 'utf8');
+// These views did not exist on the legacy database. Remove them before
+// reconstructing its inbox, then require migration to recreate both.
+const oldViews = 'drop view bot_observation; drop view bot_now;';
 
 test(
   '구버전 발송 미확인 행은 초기화 후 직접 처리하거나 다시 보내지 않는다',
@@ -44,7 +47,7 @@ test(
       try {
         await api.init();
         await pool.query(
-          'alter table inbox drop column if exists legacy_hold, drop column sending',
+          oldViews + 'alter table inbox drop column if exists legacy_hold, drop column sending',
         );
         await pool.query(
           `insert into inbox(id,scope,actor,thread,intent,attempts,reply)
@@ -52,6 +55,10 @@ test(
           [api.cfg.scope],
         );
         await api.init();
+        assert.equal(
+          (await pool.query('select pending_posts from bot_observation')).rows[0].pending_posts,
+          '1',
+        );
         await respond('EvOld');
         assert.equal(posts, 0);
         assert.equal(await processEvent('EvOld'), false);
@@ -76,6 +83,7 @@ test(
   async () => {
     await cluster(async ({ pool, restart }) => {
       await pool.query(`
+      ${oldViews}
       alter table inbox drop column legacy_hold;
       insert into inbox(id,scope,actor,thread,intent,attempts,reply,sent,sending,response_ts,reply_snapshot)
       values
@@ -97,10 +105,18 @@ test(
         ).rows[0].n,
         0,
       );
+      assert.equal(
+        (await pool.query("select to_regclass('bot_observation') as restored")).rows[0].restored,
+        null,
+      );
       await pool.query(migrate);
       await pool.query("update inbox set attempts=1 where id='a'");
       const restarted = await restart();
       await restarted.query(migrate);
+      assert.equal(
+        (await restarted.query('select pending_posts from bot_observation')).rows[0].pending_posts,
+        '6',
+      );
       const { rows } = await restarted.query('select id, legacy_hold from inbox order by id');
       assert.deepEqual(
         rows.filter((r) => r.legacy_hold).map((r) => r.id),
