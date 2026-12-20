@@ -1,0 +1,89 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { randomBytes, randomInt } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pg from 'pg';
+
+const pgConfig = spawnSync('pg_config', ['--bindir'], { encoding: 'utf8' }).stdout?.trim();
+const bin = process.env.PATH.split(':')
+  .concat(pgConfig || [])
+  .find(
+    (dir) =>
+      dir.startsWith('/') &&
+      ['initdb', 'pg_ctl', 'postgres'].every((file) => existsSync(join(dir, file))),
+  );
+export const available = Boolean(bin);
+export async function cluster(run) {
+  if (!available) throw Error('PostgreSQL server binaries required');
+  const home = mkdtempSync(join(tmpdir(), 'approval-'));
+  const data = join(home, 'data');
+  const password = randomBytes(24).toString('hex');
+  const config = {
+    host: '127.0.0.1',
+    port: randomInt(20000, 50000),
+    user: 'lab8',
+    database: 'postgres',
+    password,
+    ssl: false,
+    connectionTimeoutMillis: 5000,
+  };
+  let pool = new pg.Pool(config);
+  const env = { PATH: bin + ':' + process.env.PATH, HOME: home, LC_ALL: 'C' };
+  const ctl = (...args) =>
+    execFileSync(join(bin, 'pg_ctl'), ['-D', data, '-w', ...args], { cwd: home, env });
+  let started = false;
+  try {
+    writeFileSync(join(home, 'pw'), password + '\n', { mode: 0o600 });
+    execFileSync(
+      join(bin, 'initdb'),
+      [
+        '-D',
+        data,
+        '-U',
+        config.user,
+        '-A',
+        'scram-sha-256',
+        '--pwfile=pw',
+        '-E',
+        'UTF8',
+        '--no-locale',
+      ],
+      { cwd: home, env },
+    );
+    rmSync(join(home, 'pw'));
+    const start = () =>
+      ctl(
+        '-l',
+        'db.log',
+        '-o',
+        '-h 127.0.0.1 -c unix_socket_directories= -p ' + config.port,
+        'start',
+      );
+    start();
+    started = true;
+    await pool.query(readFileSync(new URL('./approval.sql', import.meta.url), 'utf8'));
+    async function restart() {
+      await pool.end();
+      ctl('stop', '-m', 'fast');
+      started = false;
+      pool = new pg.Pool(config);
+      start();
+      started = true;
+      return pool;
+    }
+    await run({ pool, home, config, restart });
+  } finally {
+    await pool.end();
+    if (started) ctl('stop', '-m', 'fast');
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
+export async function seed(pool, id) {
+  await pool.query("insert into lab8.note values ($1,1,true,$1::text || ' → 진행')", [id]);
+  await pool.query("insert into lab8.task values ($1,1,'대기')", [id]);
+  await pool.query("insert into lab8.proposal values ($1,'reviewer',$1,1,$1,1,'대기','진행')", [
+    id,
+  ]);
+}

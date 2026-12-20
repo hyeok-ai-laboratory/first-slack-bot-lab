@@ -1,0 +1,61 @@
+{
+  "name": "가상 승인 처리와 반영 확인",
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "nodes": [
+    {
+      "id": "start",
+      "name": "수동 승인 실험 시작",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "approve",
+      "name": "가상 승인과 원본을 검사하고 반영",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [300, 0],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "select lab8.decide('sample', 'reviewer', 'sample', 'approve') as outcome",
+        "options": {}
+      }
+    },
+    {
+      "id": "receipt",
+      "name": "제안 이력과 업무 상태 재조회",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [630, 0],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "select state, status, revision, verified from lab8.receipt where id = 'sample'",
+        "options": {}
+      }
+    },
+    {
+      "id": "scope",
+      "name": "승인 실험 경계",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [180, -240],
+      "parameters": {
+        "width": 690,
+        "height": 190,
+        "content": "### 임시 DB 전용 가상 승인\\n원본이 바뀌면 반영하지 않습니다. 응답을 잃었다면 조회 결과와 이력을 먼저 확인합니다. verified가 참일 때만 현재 업무와 일치합니다. 외부 이벤트를 연결하지 마세요."
+      }
+    }
+  ],
+  "connections": {
+    "수동 승인 실험 시작": {
+      "main": [[{ "node": "가상 승인과 원본을 검사하고 반영", "type": "main", "index": 0 }]]
+    },
+    "가상 승인과 원본을 검사하고 반영": {
+      "main": [[{ "node": "제안 이력과 업무 상태 재조회", "type": "main", "index": 0 }]]
+    }
+  }
+}
