@@ -1,4 +1,4 @@
-import { pool, cfg, init, slack, mock } from './api.mjs';
+import { pool, cfg, init, slack, mock, channelOnly } from './api.mjs';
 import { socketHealth } from './health.mjs';
 import { parse } from './policy.mjs';
 import { enqueueDue } from './schedule.mjs';
@@ -68,7 +68,7 @@ export async function listen(emit) {
       if (busy || stopped) return;
       busy = true;
       try {
-        await enqueueDue(pool, cfg.scope);
+        await enqueueDue(pool, cfg.scope, channelOnly);
         const { rows } = await pool.query(
           `update inbox set next_try=now()+interval '90 seconds', attempts=attempts+1
  where id=(select id from inbox where scope=$1 and sent is null and sending is null and not legacy_hold and suppressed_at is null and attempts<5 and next_try<=now()

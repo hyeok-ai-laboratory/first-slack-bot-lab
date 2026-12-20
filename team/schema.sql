@@ -53,3 +53,5 @@ create table if not exists task_requests (
  state text not null default 'pending', created timestamptz not null default now(),
  primary key(scope,thread), unique(request_key)
 );
+-- A prepared schedule reply from an earlier policy may include a private title.
+alter table inbox add column if not exists channel_checked boolean not null default false;

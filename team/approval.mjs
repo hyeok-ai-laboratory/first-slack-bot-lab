@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { pool, cfg, member, current, update, slack } from './api.mjs';
+import { pool, cfg, member, current, update, slack, channelOnly } from './api.mjs';
 import { schedule, validAlert, alertText } from './schedule.mjs';
 import { taskAction, taskCurrent } from './tasks.mjs';
 const unknown = '미확인 — 확정 회의록과 업무 상태를 확인해 주세요.';
@@ -169,7 +169,7 @@ export async function processEvent(id) {
   return pendingEvent(id, async (db, e) => {
     if (!e.reply) {
       if (e.intent === 'schedule') {
-        await schedule(db, e);
+        await schedule(db, e, channelOnly);
         return true;
       }
       const reply =
@@ -213,8 +213,9 @@ async function stillCurrent(db, e) {
 export async function respond(id) {
   return pendingEvent(id, async (db, e) => {
     if (!e.reply) return false;
+    if (channelOnly && e.intent === 'schedule' && !e.channel_checked) return suppress(db, e);
     const notification = e.intent === 'notify';
-    if (notification && !(await validAlert(db, e))) return suppress(db, e);
+    if (notification && !(await validAlert(db, e, channelOnly))) return suppress(db, e);
     if (e.reply_snapshot && !(await stillCurrent(db, e))) return suppress(db, e);
     // The committed claim survives a lost response or a worker exit.
     const claimed = await db.query(

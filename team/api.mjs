@@ -5,6 +5,7 @@ import { allowed, snapshot } from './policy.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 const env = process.env;
 export const mock = env.LAB_MOCK === '1';
+export const channelOnly = !mock || env.LAB_CHANNEL_ONLY === '1';
 const secret = mock ? fixtureTarget : readSettings(readFileSync('/run/secrets/team', 'utf8'));
 const base = mock ? 'http://fixture:8080/' : 'https://slack.com/api/';
 export const pool = new pg.Pool({
@@ -31,6 +32,12 @@ async function request(url, token, data, method = 'POST') {
   return response.json();
 }
 export async function slack(method, data) {
+  if (
+    channelOnly &&
+    method === 'chat.postMessage' &&
+    (!cfg?.channel || data?.channel !== cfg.channel)
+  )
+    throw Error('Blocked Slack destination');
   const socket = method === 'apps.connections.open';
   const get = method.startsWith('conversations.');
   const r = await request(
