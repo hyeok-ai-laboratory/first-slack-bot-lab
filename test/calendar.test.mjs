@@ -40,16 +40,16 @@ test(
           "insert into reservations(scope,actor,thread,kind,title,due,every_days,audience) values ('s','u','t','알림','가상',now()-interval '3 days',1,'personal') returning id",
         );
         const db = await lab.restart();
-        await Promise.all(Array.from({ length: 6 }, () => enqueueDue(db, 's')));
+        await Promise.all(Array.from({ length: 6 }, () => enqueueDue(db, 's', false)));
         const { rows } = await db.query("select * from inbox where intent='notify'");
         assert.equal(rows.length, 1);
-        assert(await validAlert(db, rows[0]));
+        assert(await validAlert(db, rows[0], false));
         assert.equal(
           (await db.query('select due>now() as future from reservations')).rows[0].future,
           true,
         );
         await db.query('update reservations set rev=rev+1 where id=$1', [data.rows[0].id]);
-        assert(!(await validAlert(db, rows[0])));
+        assert(!(await validAlert(db, rows[0], false)));
       },
       new URL('../team/schema.sql', import.meta.url),
     );

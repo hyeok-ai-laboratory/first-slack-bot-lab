@@ -15,17 +15,19 @@ function describe(row) {
     (row.audience === 'personal' ? 'DM' : '채널')
   );
 }
-async function run(db, e) {
+async function run(db, e, channelOnly) {
   const c = e.command,
     keys = [e.scope, e.actor];
+  if (channelOnly && c?.audience === 'personal')
+    return '개인 알림은 테스트에서 사용할 수 없습니다. 채널 알림을 명시해 주세요.';
   if (!c || c.action === 'help') return help;
   if (c.action === 'list') {
     const times = c.period ? windowFor(c.period, Date.now()).map((x) => new Date(x)) : [null, null];
     const { rows } = await db.query(
-      `select * from reservations where scope=$1 and (actor=$2 or audience='channel')
+      `select * from reservations where scope=$1 and ((actor=$2 and not $6::boolean) or audience='channel')
  and kind=$3 and active and ($4::timestamptz is null or due>=$4 and due<$5)
  order by due,id limit 21`,
-      [...keys, c.kind, ...times],
+      [...keys, c.kind, ...times, channelOnly],
     );
     return rows.length
       ? [
@@ -37,8 +39,8 @@ async function run(db, e) {
   }
   if (c.action === 'cancel') {
     const r = await db.query(
-      'update reservations set active=false,rev=rev+1 where scope=$1 and actor=$2 and id=$3 and active returning id',
-      [...keys, c.id],
+      "update reservations set active=false,rev=rev+1 where scope=$1 and actor=$2 and id=$3 and active and (not $4::boolean or audience='channel') returning id",
+      [...keys, c.id, channelOnly],
     );
     return r.rowCount
       ? '#' + c.id + ' 예약을 취소했습니다.'
@@ -52,8 +54,8 @@ async function run(db, e) {
     c.action === 'move'
       ? await db.query(
           `update reservations set due=$4,title=coalesce($5,title),audience=coalesce($6,audience),every_days=coalesce(nullif($7::int,0),every_days),rev=rev+1
- where scope=$1 and actor=$2 and id=$3 and active returning *`,
-          [...keys, c.id, due, c.title, c.audience, c.repeat],
+ where scope=$1 and actor=$2 and id=$3 and active and (not $8::boolean or audience='channel') returning *`,
+          [...keys, c.id, due, c.title, c.audience, c.repeat, channelOnly],
         )
       : await db.query(
           `insert into reservations(scope,actor,thread,kind,title,due,every_days,audience) values($1,$2,$3,$4,$5,$6,$7,$8) returning *`,
@@ -73,11 +75,15 @@ async function run(db, e) {
   );
 }
 // Commit command and receipt together. A replay cannot create or edit twice.
-export async function schedule(db, e) {
+export async function schedule(db, e, channelOnly = true) {
   await db.query('begin');
   try {
-    const reply = await run(db, e);
-    await db.query('update inbox set reply=$2 where id=$1', [e.id, reply]);
+    const reply = await run(db, e, channelOnly);
+    await db.query('update inbox set reply=$2,channel_checked=$3 where id=$1', [
+      e.id,
+      reply,
+      channelOnly,
+    ]);
     await db.query('commit');
   } catch (error) {
     await db.query('rollback');
@@ -86,10 +92,10 @@ export async function schedule(db, e) {
 }
 // The row lock protects a due occurrence from simultaneous polls and cancellation.
 // Skip missed repeats after downtime and enqueue one catch-up message.
-export async function enqueueDue(pool, scope) {
+export async function enqueueDue(pool, scope, channelOnly = true) {
   await pool.query(
     `with due_rows as (
- select * from reservations where scope=$1 and active and due<=now()
+ select * from reservations where scope=$1 and active and due<=now() and (not $2::boolean or audience='channel')
  order by due,id limit 10 for update skip locked
  ), added as (
  insert into inbox(id,scope,actor,thread,intent,command)
@@ -100,13 +106,14 @@ export async function enqueueDue(pool, scope) {
  update reservations r set queued=true, due=case when d.every_days=0 then d.due
  else d.due+interval '24 hours'*d.every_days*(floor(extract(epoch from now()-d.due)/(86400*d.every_days))+1) end,
  active=d.every_days>0 from due_rows d where r.id=d.id`,
-    [scope],
+    [scope, channelOnly],
   );
 }
-export async function validAlert(db, e) {
+export async function validAlert(db, e, channelOnly = true) {
+  if (channelOnly && e.command?.audience !== 'channel') return false;
   const r = await db.query(
-    'select 1 from reservations where scope=$1 and actor=$2 and id=$3 and rev=$4 and queued',
-    [e.scope, e.actor, e.command.id, e.command.rev],
+    'select 1 from reservations where scope=$1 and actor=$2 and id=$3 and rev=$4 and audience=$5 and queued',
+    [e.scope, e.actor, e.command.id, e.command.rev, e.command.audience],
   );
   return Boolean(r.rowCount);
 }
