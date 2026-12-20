@@ -1,0 +1,14 @@
+node_modules/
+.tools/
+.env*
+!.env.example
+*.pem
+*.key
+*.log
+*.sqlite*
+credentials*.json
+secrets/
+.local/
+.n8n/
+coverage/
+.DS_Store
