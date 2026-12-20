@@ -149,3 +149,15 @@ test(
       assert.equal((await db.query(query)).rows[0].service_state, 'missing');
     }),
 );
+
+test('시계 역행 직후 첫 정상 기록의 경과 시간은 0초다', { skip: !available }, () =>
+  observe(async ({ pool }) => {
+    await sample(pool, 0, 3);
+    await sample(pool, 1, 1);
+    const r = await report(pool, 1);
+    assert.equal(r.clean_samples, '1');
+    assert.equal(r.clean_seconds, '0');
+    await sample(pool, 2, 2);
+    assert.equal((await report(pool, 2)).clean_seconds, '60');
+  }),
+);

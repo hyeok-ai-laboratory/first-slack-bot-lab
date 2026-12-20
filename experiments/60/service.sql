@@ -61,7 +61,8 @@ language sql stable set search_path=pg_catalog as $$
     select *,max(reset_at) over () as start_seq from lab60.timeline
   ), summary as (
     select count(*) filter(where seq>=start_seq) as samples,
-      coalesce(floor(extract(epoch from max(observed)-min(observed) filter(where seq>=start_seq)))::bigint,0) as elapsed,
+      coalesce(floor(extract(epoch from
+        max(observed) filter(where seq>=start_seq)-min(observed) filter(where seq>=start_seq)))::bigint,0) as elapsed,
       count(*) filter(where connected is null) as missing,
       count(*) filter(where not connected) as offline
     from history
