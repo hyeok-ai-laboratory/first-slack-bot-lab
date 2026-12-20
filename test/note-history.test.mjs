@@ -106,7 +106,7 @@ scenario(
     const client = await pool.connect();
     try {
       await client.query('set role workflow');
-      await assert.rejects(sync(client, [a, b]), /synthetic/);
+      assert.equal(await sync(client, [a, b]), 'storage_failed');
       await check(pool, 0, []);
       await pool.query('drop trigger reject_b on lab16.history');
       assert.equal(await sync(client, [a, b]), 'ready');
@@ -143,3 +143,19 @@ scenario(
     await check(db, 4, [restored]);
   },
 );
+
+scenario('이력 삽입 오류 뒤 재시작해도 관측한 철회 버전은 보존된다', async ({ pool, restart }) => {
+  assert.equal(await sync(pool, [a, b]), 'ready');
+  const nextB = { ...b, revision: 3 };
+  await pool.query(
+    "create function lab16.fail() returns trigger language plpgsql as $$begin raise exception 'synthetic';end;$$;create trigger reject_b before insert on lab16.history for each row when (new.id='B') execute function lab16.fail()",
+  );
+  assert.equal(await sync(pool, [withdrawn, nextB]), 'storage_failed');
+  await check(pool, 2, []);
+  const db = await restart();
+  await db.query('drop trigger reject_b on lab16.history');
+  assert.equal(await sync(db, [a, b]), 'stale');
+  await check(db, 2, []);
+  assert.equal(await sync(db, [withdrawn, nextB]), 'ready');
+  await check(db, 4, []);
+});

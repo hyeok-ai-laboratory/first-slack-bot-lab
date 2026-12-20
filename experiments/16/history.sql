@@ -80,11 +80,16 @@ begin
     end if;
   end loop;
   if problem is not null then return problem; end if;
-  insert into lab16.history
-    select id,revision,confirmed,decision from jsonb_to_recordset(pages)
-      as n(id text, revision integer, confirmed boolean, decision text)
-    on conflict (id,revision) do nothing;
-  update lab16.sync set state='ready';
+  -- Roll back a failed publish without losing observed withdrawals.
+  begin
+    insert into lab16.history
+      select id,revision,confirmed,decision from jsonb_to_recordset(pages)
+        as n(id text, revision integer, confirmed boolean, decision text)
+      on conflict (id,revision) do nothing;
+    update lab16.sync set state='ready';
+  exception when others then
+    return 'storage_failed';
+  end;
   return 'ready';
 end;
 $$;
