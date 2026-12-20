@@ -16,6 +16,7 @@ async function until(label, fn, limit = 60000) {
 }
 
 const phase = process.argv[2] ?? 'after';
+assert(['before', 'after'].includes(phase), 'expected before or after');
 const before = phase === 'before';
 const expected = before ? [1, 0, '대기'] : [1, 1, '진행'];
 function checkTask({ patches, writes, status }) {

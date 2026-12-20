@@ -14,6 +14,19 @@ create table lab60.sample (
   posts integer not null,
   writes integer not null
 );
+-- Bind to the schema of this disposable fixture at setup time.
+do $$
+begin
+  if to_regclass('public.task_requests') is null then
+    create view lab60.write_states as select state from public.proposal;
+  else
+    create view lab60.write_states as
+      select state from public.proposal
+      union all select state from public.task_requests;
+  end if;
+end;
+$$;
+
 -- Mirror the worker's five attempts and 90s lease. Give a due item
 -- one full lease of queueing time unless no further attempts remain.
 create function lab60.pending_at(at_time timestamptz)
@@ -27,7 +40,7 @@ language sql stable set search_path=pg_catalog as $$
                 (attempts >= 5 and next_try <= at_time) or
                 next_try <= at_time - interval '90 seconds'
               )))) as posts,
-         (select count(*)::int from public.proposal where state='writing') as writes;
+         (select count(*)::int from lab60.write_states where state='writing') as writes;
 $$;
 
 -- Keep the socket and queue evidence that existed when the DB pulse arrived.

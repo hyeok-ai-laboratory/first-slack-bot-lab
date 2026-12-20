@@ -7,7 +7,10 @@ import { availablePort } from '../40/startup.mjs';
 
 const host = '127.0.0.1';
 export function configure(path, code, base, home, port, phase = 'after') {
-  assert(['before', 'after'].includes(phase), 'expected before or after');
+  assert(
+    ['before', 'after', 'tasks'].includes(phase),
+    'expected before or after for PATCH, or tasks',
+  );
   const replace = (original, replacement) => {
     assert(code.includes(original), 'unexpected mock source: ' + path);
     code = code.replaceAll(original, replacement);
@@ -30,6 +33,12 @@ export function configure(path, code, base, home, port, phase = 'after') {
     function onceOnly(original, replacement) {
       assert.equal(code.split(original).length, 2, 'unexpected mock source: ' + original);
       code = code.replace(original, replacement);
+    }
+    if (phase === 'tasks') {
+      // Lose the task response normally and fail the immediate source check.
+      const applied = 'tasks.set(key, row);';
+      onceOnly(applied, applied + " if (drop) fault = 'database';");
+      return code;
     }
     onceOnly('writes = 0,', 'patches = 0, writes = 0,');
     const start = "if (req.method === 'PATCH') {";
@@ -57,6 +66,7 @@ export async function local({ home, config }, phase) {
     'schema.sql',
     'policy.mjs',
     'target.mjs',
+    ...(phase === 'tasks' ? ['calendar.mjs', 'schedule.mjs', 'tasks.mjs', 'task-command.mjs'] : []),
     'nodes/Team.node.js',
     'nodes/TeamTrigger.node.js',
   ]) {
