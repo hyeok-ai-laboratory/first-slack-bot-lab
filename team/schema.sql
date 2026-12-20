@@ -6,6 +6,7 @@ create table if not exists inbox (
 alter table inbox add column if not exists event_ts text;
 alter table inbox add column if not exists response_ts text;
 alter table inbox add column if not exists reply_snapshot jsonb;
+alter table inbox add column if not exists sending timestamptz;
 create index if not exists pending on inbox(scope,next_try) where sent is null;
 create table if not exists proposal (
  scope text not null, thread text not null, actor text not null, snapshot jsonb not null,

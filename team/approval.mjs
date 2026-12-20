@@ -108,10 +108,10 @@ export async function processEvent(id) {
     await db.query('select pg_advisory_lock(203006)');
     const {
       rows: [e],
-    } = await db.query('select * from inbox where id=$1 and scope=$2 and sent is null', [
-      id,
-      cfg.scope,
-    ]);
+    } = await db.query(
+      'select * from inbox where id=$1 and scope=$2 and sent is null and sending is null',
+      [id, cfg.scope],
+    );
     if (!e) return false;
     if (!(await member(e.actor))) {
       await db.query('update inbox set sent=now() where id=$1', [id]);
@@ -133,12 +133,18 @@ export async function processEvent(id) {
 export async function respond(id) {
   const {
     rows: [e],
-  } = await pool.query('select * from inbox where id=$1 and scope=$2 and sent is null', [
-    id,
-    cfg.scope,
-  ]);
+  } = await pool.query(
+    'select * from inbox where id=$1 and scope=$2 and sent is null and sending is null',
+    [id, cfg.scope],
+  );
   if (!e?.reply || !(await member(e.actor))) return;
   const valid = !e.reply_snapshot || isDeepStrictEqual(e.reply_snapshot, await current());
+  // Never replay a POST after an ambiguous result, even if this worker exits.
+  const claimed = await pool.query(
+    'update inbox set sending=now() where id=$1 and scope=$2 and sent is null and sending is null',
+    [id, cfg.scope],
+  );
+  if (!claimed.rowCount) return;
   const { ts } = await slack('chat.postMessage', {
     channel: cfg.channel,
     thread_ts: e.thread,
@@ -148,7 +154,7 @@ export async function respond(id) {
     unfurl_media: false,
   });
   if (!/^\d{10}\.\d{6}$/.test(ts)) throw Error('Slack receipt missing');
-  await pool.query('update inbox set sent=now(), response_ts=$2 where id=$1', [
+  await pool.query('update inbox set sent=now(), sending=null, response_ts=$2 where id=$1', [
     id,
     valid ? ts : null,
   ]);
