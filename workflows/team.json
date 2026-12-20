@@ -10,7 +10,7 @@
   "nodes": [
     {
       "id": "receive",
-      "name": "Slack 멘션 수신과 중복 제거",
+      "name": "Slack 멘션과 도래한 예약 수집",
       "type": "CUSTOM.teamTrigger",
       "typeVersion": 1,
       "position": [0, 0],
@@ -18,7 +18,7 @@
     },
     {
       "id": "review",
-      "name": "멤버와 확정 근거 확인 후 승인 시 Notion 반영 및 재조회",
+      "name": "멤버 확인 후 예약 처리 또는 회의록 승인 검증",
       "type": "CUSTOM.team",
       "typeVersion": 1,
       "position": [360, 0],
@@ -26,7 +26,7 @@
     },
     {
       "id": "reply",
-      "name": "요청 스레드에 결과 전달",
+      "name": "스레드 회신 또는 예약 알림 전송",
       "type": "CUSTOM.team",
       "typeVersion": 1,
       "position": [760, 0],
@@ -46,19 +46,19 @@
     }
   ],
   "connections": {
-    "Slack 멘션 수신과 중복 제거": {
+    "Slack 멘션과 도래한 예약 수집": {
       "main": [
         [
           {
-            "node": "멤버와 확정 근거 확인 후 승인 시 Notion 반영 및 재조회",
+            "node": "멤버 확인 후 예약 처리 또는 회의록 승인 검증",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "멤버와 확정 근거 확인 후 승인 시 Notion 반영 및 재조회": {
-      "main": [[{ "node": "요청 스레드에 결과 전달", "type": "main", "index": 0 }]]
+    "멤버 확인 후 예약 처리 또는 회의록 승인 검증": {
+      "main": [[{ "node": "스레드 회신 또는 예약 알림 전송", "type": "main", "index": 0 }]]
     }
   }
 }

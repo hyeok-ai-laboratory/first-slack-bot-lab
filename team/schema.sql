@@ -38,3 +38,12 @@ create table if not exists socket_health (
  connected boolean not null,
  generation bigint not null
 );
+alter table inbox add column if not exists command jsonb;
+create table if not exists reservations (
+ id serial primary key, scope text not null, actor text not null, thread text not null,
+ kind text not null check(kind in ('일정','알림')), title text not null, due timestamptz not null,
+ every_days int not null check(every_days in (0,1,7)),
+ audience text not null check(audience in ('personal','channel')),
+ rev int not null default 1, active boolean not null default true, queued boolean not null default false
+);
+create index if not exists upcoming on reservations(scope,due) where active;

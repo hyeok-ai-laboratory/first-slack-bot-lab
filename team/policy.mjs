@@ -1,4 +1,5 @@
 import { inScope } from './target.mjs';
+import { scheduleCommand } from './calendar.mjs';
 export function parse(body, cfg) {
   const e = body?.event;
   if (
@@ -40,6 +41,11 @@ export function parse(body, cfg) {
         ],
   ).get(cmd);
   if (intent) return { id: body.event_id, actor: e.user, thread, intent, ts: e.ts };
+  if (thread === e.ts) {
+    const command = scheduleCommand(cmd, Math.round(Number(e.ts) * 1000));
+    if (command)
+      return { id: body.event_id, actor: e.user, thread, intent: 'schedule', ts: e.ts, command };
+  }
 }
 
 export function allowed(c, m, cfg, user) {
