@@ -7,6 +7,20 @@ alter table inbox add column if not exists event_ts text;
 alter table inbox add column if not exists response_ts text;
 alter table inbox add column if not exists reply_snapshot jsonb;
 alter table inbox add column if not exists sending timestamptz;
+-- Run only on the first upgrade. A normal restart must preserve new retries.
+do $upgrade$
+begin
+  begin
+    alter table inbox add column legacy_hold boolean not null default false;
+  exception when duplicate_column then
+    return;
+  end;
+  update inbox set legacy_hold=true
+    where sent is null and sending is null and
+      (attempts is distinct from 0 or reply is not null or
+       reply_snapshot is not null or response_ts is not null);
+end
+$upgrade$;
 create index if not exists pending on inbox(scope,next_try) where sent is null;
 create table if not exists proposal (
  scope text not null, thread text not null, actor text not null, snapshot jsonb not null,

@@ -68,7 +68,7 @@ async function decide(db, e) {
     );
   if (e.intent !== 'approve') return '승인 대기 중입니다.';
   const shown = await db.query(
-    "select 1 from inbox where scope=$1 and thread=$2 and actor=$3 and intent='preview' and response_ts<$4 and sent is not null and received<=$5",
+    "select 1 from inbox where scope=$1 and thread=$2 and actor=$3 and intent='preview' and response_ts<$4 and sent is not null and not legacy_hold and received<=$5",
     [...key, e.actor, e.event_ts, e.received],
   );
   if (!shown.rowCount) return '제안이 전달된 다음 다시 승인해 주세요.';
@@ -109,7 +109,7 @@ export async function processEvent(id) {
     const {
       rows: [e],
     } = await db.query(
-      'select * from inbox where id=$1 and scope=$2 and sent is null and sending is null',
+      'select * from inbox where id=$1 and scope=$2 and sent is null and sending is null and not legacy_hold',
       [id, cfg.scope],
     );
     if (!e) return false;
@@ -134,14 +134,14 @@ export async function respond(id) {
   const {
     rows: [e],
   } = await pool.query(
-    'select * from inbox where id=$1 and scope=$2 and sent is null and sending is null',
+    'select * from inbox where id=$1 and scope=$2 and sent is null and sending is null and not legacy_hold',
     [id, cfg.scope],
   );
   if (!e?.reply || !(await member(e.actor))) return;
   const valid = !e.reply_snapshot || isDeepStrictEqual(e.reply_snapshot, await current());
   // Never replay a POST after an ambiguous result, even if this worker exits.
   const claimed = await pool.query(
-    'update inbox set sending=now() where id=$1 and scope=$2 and sent is null and sending is null',
+    'update inbox set sending=now() where id=$1 and scope=$2 and sent is null and sending is null and not legacy_hold',
     [id, cfg.scope],
   );
   if (!claimed.rowCount) return;
