@@ -4,6 +4,7 @@ export function taskCommand(input) {
     .replace(/\s+/g, ' ')
     .replace(/(?:해\s?줘|해\s?주세요|해주세요|해줘요|[.?!])+$/, '')
     .replace(/^(할 ?일|태스크) /, '업무 ');
+  if (/^(?:업무 )?브리핑$/.test(cmd)) return { op: 'brief' };
   const help = { op: 'help' };
   if (/^업무(?: 목록| 리스트| 조회| 알려줘| 보여줘)?$/.test(cmd)) return { op: 'list' };
   const name = (op, s, status) =>

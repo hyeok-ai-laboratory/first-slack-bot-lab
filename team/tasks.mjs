@@ -3,7 +3,7 @@ import { cfg, notionRequest, member } from './api.mjs';
 import { id, matches } from './target.mjs';
 const uncertain = '반영 여부 미확인 · 중복 쓰기를 중단했습니다. 같은 스레드에서 결과를 요청하세요.';
 const help =
-  '업무 목록 · 업무 조회 API 점검 · 업무 등록 API 점검 · 업무 API 점검 진행으로 변경 (대기/진행/완료)';
+  '업무 브리핑 · 업무 목록 · 업무 조회 API 점검 · 업무 등록 API 점검 · 업무 API 점검 진행으로 변경 (대기/진행/완료)';
 const plain = (a) => (a?.length === 1 && a[0].type === 'text' ? a[0].plain_text : null);
 const rich = (content) => [{ type: 'text', text: { content } }];
 async function read(name) {
@@ -21,11 +21,19 @@ async function read(name) {
     page_size: 100,
     ...(name ? { filter: { property: '이름', title: { equals: name } } } : {}),
   });
-  if (r.has_more !== false || !Array.isArray(r.results)) throw Error('Incomplete task query');
+  if (
+    r.has_more !== false ||
+    r.next_cursor != null ||
+    !Array.isArray(r.results) ||
+    r.results.length > 100
+  )
+    throw Error('Incomplete task query');
   const rows = [];
+  const seen = new Set();
   for (const p of r.results) {
     const key = id(p.id);
-    if (!matches(p, key, cfg)) throw Error('Invalid parent');
+    if (!matches(p, key, cfg) || seen.has(key)) throw Error('Invalid or duplicate page');
+    seen.add(key);
     if (key === cfg.note) continue;
     const props = p.properties;
     const title = plain(props.이름?.title),
@@ -51,6 +59,39 @@ async function read(name) {
   return rows.sort((a, b) => a.id.localeCompare(b.id));
 }
 const show = (row) => row.name + ' · ' + row.status + ' https://www.notion.so/' + row.id;
+function briefing(rows) {
+  if (!rows.length) return 'Notion 업무 브리핑 · 등록된 업무가 없습니다.';
+  const waiting = rows.filter((r) => r.status === '대기');
+  const active = rows.filter((r) => r.status === '진행');
+  const open = [...active, ...waiting];
+  const summary =
+    'Notion 업무 브리핑 · 총 ' +
+    rows.length +
+    '건\n대기 ' +
+    waiting.length +
+    '건 · 진행 ' +
+    active.length +
+    '건 · 완료 ' +
+    (rows.length - open.length) +
+    '건';
+  if (!open.length) return summary + '\n미완료 업무가 없습니다.';
+  return [
+    summary,
+    '미완료 업무',
+    ...open.slice(0, 3).map(show),
+    ...(open.length > 3 ? ['외 ' + (open.length - 3) + '건 · 업무 목록으로 확인하세요.'] : []),
+  ].join('\n');
+}
+
+async function unresolved(db) {
+  const {
+    rows: [r],
+  } = await db.query(
+    "select exists(select 1 from task_requests where state='writing') or exists(select 1 from proposal where state='writing') as pending",
+  );
+  return r.pending;
+}
+
 async function request(db, e) {
   return (
     await db.query(
@@ -64,6 +105,7 @@ export async function taskCurrent(db, e, s) {
     const p = await request(db, e);
     if (!p || p.state !== s.state || (p.state === 'pending' && !p.fresh)) return false;
   }
+  if (s.brief && (await unresolved(db))) return false;
   return same(s.tasks, await read(s.name));
 }
 export async function taskAction(db, e) {
@@ -98,6 +140,12 @@ export async function taskAction(db, e) {
     return reply('Notion 재조회 확인 · ' + show(row), 'applied');
   };
   try {
+    if (c.op === 'brief') {
+      if (await unresolved(db))
+        return '미확인 · 처리 중인 업무가 있습니다. 기존 승인 스레드에서 결과를 확인하세요.';
+      rows = await read();
+      return { text: briefing(rows), snapshot: { tasks: rows, name: null, brief: true } };
+    }
     rows = await read(c.name);
     if (c.op === 'list' || c.op === 'get')
       return reply(
