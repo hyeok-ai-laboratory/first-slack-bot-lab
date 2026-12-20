@@ -1,0 +1,57 @@
+{
+  "name": "업무와 GitHub 진행 상태 대조",
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "nodes": [
+    {
+      "id": "start",
+      "name": "수동 실험 시작",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "sample",
+      "name": "조회 요청과 가상 응답 준비",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [260, 0],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "function request() {\n  return {\n    variables: { repo: 'RepoLab', issue: 7, pr: 9 },\n    query: `query Progress($repo:ID!, $issue:Int!, $pr:Int!) {\n      repo: node(id:$repo) {\n        ... on Repository {\n          id\n          issue(number:$issue) {\n            id number state repository { id }\n            projectItems(first:20) {\n              pageInfo { hasNextPage }\n              nodes {\n                isArchived project { id }\n                status: fieldValueByName(name:\"Status\") {\n                  ... on ProjectV2ItemFieldSingleSelectValue { optionId }\n                }\n              }\n            }\n          }\n          pr: pullRequest(number:$pr) {\n            id number state repository { id }\n            closingIssuesReferences(first:20) {\n              pageInfo { hasNextPage }\n              nodes { id }\n            }\n          }\n        }\n      }\n    }`,\n  };\n}\nfunction samples() {\n  const page = {\n    object: 'page',\n    id: 'TaskLab',\n    parent: { type: 'data_source_id', data_source_id: 'SourceLab' },\n    archived: false,\n    in_trash: false,\n    properties: { State: { select: { name: '진행' } } },\n  };\n  const repo = {\n    id: 'RepoLab',\n    issue: {\n      id: 'IssueLab',\n      number: 7,\n      state: 'OPEN',\n      repository: { id: 'RepoLab' },\n      projectItems: {\n        pageInfo: { hasNextPage: false },\n        nodes: [{ isArchived: false, project: { id: 'BoardLab' }, status: { optionId: 'opt1' } }],\n      },\n    },\n    pr: {\n      id: 'PullLab',\n      number: 9,\n      state: 'MERGED',\n      repository: { id: 'RepoLab' },\n      closingIssuesReferences: { pageInfo: { hasNextPage: false }, nodes: [{ id: 'IssueLab' }] },\n    },\n  };\n  const rows = Array.from({ length: 8 }, () =>\n    JSON.parse(JSON.stringify({ page, github: { data: { repo } } })),\n  );\n  rows[1].github.data.repo.id = 'OtherRepo';\n  rows[2].github.data.repo.pr.closingIssuesReferences.nodes[0].id = 'OtherIssue';\n  rows[3].github.data.repo.issue.projectItems.nodes[0].project.id = 'OtherBoard';\n  rows[4].github.data.repo.issue.projectItems.pageInfo.hasNextPage = true;\n  rows[5].github.errors = [{ message: 'partial' }];\n  rows[6].page.in_trash = true;\n  rows[7].page.parent.data_source_id = 'OtherSource';\n  return rows;\n}\nreturn samples().map(row=>({json:{request:request(),...row}}));"
+      }
+    },
+    {
+      "id": "filter",
+      "name": "업무와 이슈 및 프로젝트 연결 대조",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [540, 0],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "function progress(page, github) {\n  const unknown = { result: 'unknown' };\n  const task = page?.properties?.State?.select?.name;\n  if (\n    page?.object !== 'page' ||\n    page.id !== 'TaskLab' ||\n    page.parent?.type !== 'data_source_id' ||\n    page.parent.data_source_id !== 'SourceLab' ||\n    page.archived !== false ||\n    page.in_trash !== false ||\n    !['대기', '진행', '완료'].includes(task)\n  )\n    return unknown;\n\n  const repo = github?.data?.repo;\n  const issue = repo?.issue;\n  const pr = repo?.pr;\n  if (\n    github?.errors !== undefined ||\n    repo?.id !== 'RepoLab' ||\n    issue?.repository?.id !== repo.id ||\n    issue.id !== 'IssueLab' ||\n    issue.number !== 7 ||\n    pr?.repository?.id !== repo.id ||\n    pr.id !== 'PullLab' ||\n    pr.number !== 9 ||\n    !['OPEN', 'CLOSED'].includes(issue.state) ||\n    !['OPEN', 'CLOSED', 'MERGED'].includes(pr.state)\n  )\n    return unknown;\n\n  function complete(connection) {\n    return (\n      connection?.pageInfo?.hasNextPage === false &&\n      Array.isArray(connection.nodes) &&\n      connection.nodes.every((node) => node && typeof node === 'object')\n    );\n  }\n  const refs = pr.closingIssuesReferences;\n  const items = issue.projectItems;\n  if (\n    !complete(refs) ||\n    !complete(items) ||\n    refs.nodes.some((n) => !n.id) ||\n    refs.nodes.filter((n) => n.id === issue.id).length !== 1 ||\n    items.nodes.some((n) => !n.project?.id)\n  )\n    return unknown;\n\n  const matches = items.nodes.filter((n) => n.project.id === 'BoardLab');\n  if (matches.length !== 1 || matches[0].isArchived !== false) return unknown;\n  const option = matches[0].status?.optionId;\n  const project = new Map([\n    ['opt1', '대기'],\n    ['opt2', '진행'],\n    ['opt3', '완료'],\n  ]).get(option);\n  if (!project) return unknown;\n  return { result: 'linked', task, issue: issue.state, pr: pr.state, project };\n}\nreturn $input.all().map(({json})=>({json:progress(json.page,json.github)}));"
+      }
+    },
+    {
+      "id": "why",
+      "name": "실험 범위",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [180, -220],
+      "parameters": {
+        "width": 620,
+        "height": 160,
+        "content": "### 가상 조회 전용\n요청은 전송하지 않습니다. 연결이 불확실하거나 결과가 일부만 도착하면 상태를 숨깁니다. PR 병합만으로 업무 완료를 추정하지 않습니다."
+      }
+    }
+  ],
+  "connections": {
+    "수동 실험 시작": {
+      "main": [[{ "node": "조회 요청과 가상 응답 준비", "type": "main", "index": 0 }]]
+    },
+    "조회 요청과 가상 응답 준비": {
+      "main": [[{ "node": "업무와 이슈 및 프로젝트 연결 대조", "type": "main", "index": 0 }]]
+    }
+  }
+}
