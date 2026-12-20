@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { randomBytes, randomInt } from 'node:crypto';
+import { availablePort, startupCause } from '../40/startup.mjs';
+import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
@@ -21,7 +22,6 @@ export async function cluster(run, schema = new URL('./approval.sql', import.met
   const password = randomBytes(24).toString('hex');
   const config = {
     host: '127.0.0.1',
-    port: randomInt(20000, 50000),
     user: 'lab8',
     database: 'postgres',
     password,
@@ -39,9 +39,10 @@ export async function cluster(run, schema = new URL('./approval.sql', import.met
     });
     return pool;
   }
-  let pool = openPool();
+  let pool;
   async function stop() {
-    await pool.end();
+    await pool?.end();
+    pool = undefined;
     await Promise.all(closing);
     if (started) ctl('stop', '-m', 'fast');
     started = false;
@@ -49,7 +50,11 @@ export async function cluster(run, schema = new URL('./approval.sql', import.met
 
   const env = { PATH: bin + ':' + process.env.PATH, HOME: home, LC_ALL: 'C' };
   const ctl = (...args) =>
-    execFileSync(join(bin, 'pg_ctl'), ['-D', data, '-w', ...args], { cwd: home, env });
+    execFileSync(join(bin, 'pg_ctl'), ['-D', data, '-w', ...args], {
+      cwd: home,
+      env,
+      stdio: 'pipe',
+    });
   let started = false;
   try {
     writeFileSync(join(home, 'pw'), password + '\n', { mode: 0o600 });
@@ -70,22 +75,30 @@ export async function cluster(run, schema = new URL('./approval.sql', import.met
       { cwd: home, env },
     );
     rmSync(join(home, 'pw'));
-    const start = () =>
-      ctl(
-        '-l',
-        'db.log',
-        '-o',
-        '-h 127.0.0.1 -c unix_socket_directories= -p ' + config.port,
-        'start',
-      );
+    // Release the OS-selected port immediately before startup. A race is
+    // still possible. Keep the same endpoint across every restart.
+    config.port = await availablePort(config.host);
+    let attempt = 0;
+    function start() {
+      const log = 'db-' + ++attempt + '.log';
+      try {
+        ctl('-l', log, '-o', '-h 127.0.0.1 -c unix_socket_directories= -p ' + config.port, 'start');
+      } catch {
+        throw Error(
+          'PostgreSQL ' +
+            (attempt === 1 ? 'start' : 'restart') +
+            ' failed: ' +
+            startupCause(join(home, log)),
+        );
+      }
+      started = true;
+      pool = openPool();
+    }
     start();
-    started = true;
     await pool.query(readFileSync(schema, 'utf8'));
     async function restart() {
       await stop();
-      pool = openPool();
       start();
-      started = true;
       return pool;
     }
     await run({ pool, home, config, restart });
