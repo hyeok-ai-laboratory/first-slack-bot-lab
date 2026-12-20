@@ -1,0 +1,45 @@
+{
+  "name": "무료 AI 대기 중 규칙 알림 실험",
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "nodes": [
+    {
+      "id": "start",
+      "name": "가상 시각 검사 시작",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "rules",
+      "name": "열린 업무 조회와 알림 후보 중복 제거",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [300, 0],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "select * from lab14.tick()",
+        "options": {}
+      }
+    },
+    {
+      "id": "scope",
+      "name": "발송 경계",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [0, -210],
+      "parameters": {
+        "width": 640,
+        "height": 160,
+        "content": "### AI 한도 소진 실험\n가상 시각을 기준으로 열린 업무의 알림과 장애·복구 후보를 기록합니다. AI는 대기 상태로 표시하며 전송 노드와 모델 연결은 없습니다. DB 오류는 실행 실패로 남깁니다."
+      }
+    }
+  ],
+  "connections": {
+    "가상 시각 검사 시작": {
+      "main": [[{ "node": "열린 업무 조회와 알림 후보 중복 제거", "type": "main", "index": 0 }]]
+    }
+  }
+}
