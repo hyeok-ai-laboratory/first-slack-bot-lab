@@ -1,0 +1,75 @@
+{
+  "name": "확정 회의록 변경 제안 실험",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "name": "수동 실험 시작",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "sample",
+      "name": "가상 업무와 회의록 준비",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [260, 0],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "function fixture() {\n  const tasks = ['A', 'B', 'C', 'D', 'E', 'F'].map((id) => ({ id, status: '대기' }));\n  const notes = [];\n  const decisions = [];\n  function add(task, source, status, { confirmed = true, next = status, revision = 2 } = {}) {\n    notes.push({ id: source, revision: 2, confirmed, lines: [task + ' → ' + status] });\n    decisions.push({ source, revision, task, next });\n  }\n  add('A', 'note-A', '진행');\n  add('B', 'note-B', '진행', { confirmed: false });\n  add('C', 'note-C', '진행', { next: '완료' });\n  add('D', 'note-D', '진행');\n  add('D', 'alternate', '완료');\n  add('E', 'note-E', '진행', { revision: 1 });\n  add('F', 'note-F', '대기');\n  decisions.push({ ...decisions[0] });\n  return { tasks, notes, decisions };\n}\nreturn [{json:fixture()}];"
+      }
+    },
+    {
+      "id": "filter",
+      "name": "근거 대조 및 충돌 분류",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [540, 0],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "function evaluateBatch({ tasks, notes, decisions }) {\n  function index(rows) {\n    const result = new Map();\n    for (const row of rows) {\n      if (typeof row.id !== 'string' || !/^[A-Za-z0-9-]+$/.test(row.id) || result.has(row.id))\n        throw new Error('식별자 누락 또는 중복');\n      result.set(row.id, row);\n    }\n    return result;\n  }\n  const documents = index(notes);\n  const work = index(tasks);\n  const states = new Set(['대기', '진행', '완료']);\n  const outcomes = [];\n  const groups = new Map();\n  for (const { source, revision, task, next } of decisions) {\n    const note = documents.get(source);\n    const item = work.get(task);\n    if (\n      !item ||\n      !states.has(item.status) ||\n      !states.has(next) ||\n      note?.confirmed !== true ||\n      !Number.isSafeInteger(revision) ||\n      revision < 1 ||\n      revision !== note.revision ||\n      !Array.isArray(note.lines)\n    )\n      continue;\n    const quote = task + ' → ' + next;\n    const line = note.lines.indexOf(quote);\n    if (line < 0) continue;\n    if (!groups.has(task)) groups.set(task, new Map());\n    const targets = groups.get(task);\n    if (!targets.has(next)) targets.set(next, new Map());\n    targets.get(next).set(source, { source, revision, line: line + 1, quote });\n  }\n  for (const task of [...groups.keys()].sort()) {\n    const targets = groups.get(task);\n    if (targets.size > 1) {\n      outcomes.push({ task, result: 'conflict' });\n      continue;\n    }\n    const [[after, evidence]] = targets;\n    const before = work.get(task).status;\n    if (before === after) continue;\n    const citations = [...evidence.keys()].sort().map((key) => evidence.get(key));\n    outcomes.push({ task, result: 'proposal', before, after, citations });\n  }\n  return outcomes;\n}\nconst items = $input.all();\nif (items.length !== 1) throw new Error('단일 묶음 필요');\nreturn [{json:{outcomes:evaluateBatch(items[0].json)}}];"
+      }
+    },
+    {
+      "id": "why",
+      "name": "실험 범위",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [180, -220],
+      "parameters": {
+        "width": 620,
+        "height": 160,
+        "content": "### 승인 전 미리보기\n가상 데이터만 생성합니다. 원문과 버전이 일치하는 결정을 업무별로 모아 상충하는 상태를 분리합니다. 결과를 전송하거나 저장하지 않습니다."
+      }
+    }
+  ],
+  "connections": {
+    "수동 실험 시작": {
+      "main": [
+        [
+          {
+            "node": "가상 업무와 회의록 준비",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "가상 업무와 회의록 준비": {
+      "main": [
+        [
+          {
+            "node": "근거 대조 및 충돌 분류",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
