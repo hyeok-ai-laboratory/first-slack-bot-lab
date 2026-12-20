@@ -24,12 +24,10 @@ async function decide(db, e) {
   const s = await current();
   if (!p) {
     if (!s) return unknown;
-    if (s.before === s.after) return s.name + ' · 변경 없음 (' + s.before + ')';
-    await db.query('insert into proposal(scope,thread,actor,snapshot) values($1,$2,$3,$4)', [
-      ...key,
-      e.actor,
-      s,
-    ]);
+    await db.query(
+      'insert into proposal(scope,thread,actor,snapshot,state) values($1,$2,$3,$4,$5)',
+      [...key, e.actor, s, s.before === s.after ? 'unchanged' : 'pending'],
+    );
   }
   const old = p?.snapshot ?? s;
   const evidence =
@@ -42,6 +40,7 @@ async function decide(db, e) {
       s.noteTime === old.noteTime
     ) {
       await state('applied');
+      if (e.intent === 'why') return evidence;
       return '재조회 확인 · ' + old.name + ' 상태 ' + old.after;
     }
     return uncertain;
@@ -50,6 +49,8 @@ async function decide(db, e) {
     await state('stale');
     return '원문 또는 업무 변경, 확정 철회 또는 유효기간 만료로 중단했습니다.';
   }
+  if (e.intent === 'why') return evidence;
+  if (old.before === old.after) return old.name + ' · 변경 없음 (' + old.before + ')\n' + evidence;
   if (e.intent === 'preview')
     return (
       old.name +
@@ -61,7 +62,6 @@ async function decide(db, e) {
       evidence +
       '\n30분 안에 이 스레드에서 봇을 멘션해 승인 또는 반려를 입력하세요.'
     );
-  if (e.intent === 'why') return evidence;
   if (e.intent !== 'approve') return '승인 대기 중입니다.';
   const shown = await db.query(
     "select 1 from inbox where scope=$1 and thread=$2 and actor=$3 and intent='preview' and response_ts<$4 and sent is not null and received<=$5",

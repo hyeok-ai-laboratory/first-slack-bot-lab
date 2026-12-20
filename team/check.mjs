@@ -34,6 +34,7 @@ async function send(events, extra = {}) {
   return r;
 }
 const start = performance.now();
+let applied;
 for (let n = 0; n < rounds; n++) {
   await sleep(Math.max(0, start + 10000 * n - performance.now()));
   const roots = batch('회의록 반영해줘');
@@ -44,6 +45,9 @@ for (let n = 0; n < rounds; n++) {
   assert.equal(approve.status, '진행');
   assert.equal(approve.posts.filter((p) => p.text.includes('재조회 확인')).length, 1);
   assert.equal(approve.posts.filter((p) => p.text.includes('중단')).length, 5);
+  applied = roots.find(
+    (root) => root.ts === approve.posts.find((p) => p.text.includes('재조회 확인')).thread_ts,
+  );
   const again = await send(batch('승인', roots));
   assert.equal(again.writes, approve.writes);
   assert.equal(again.posts.filter((p) => p.text.includes('재조회 확인')).length, 1);
@@ -63,13 +67,28 @@ assert.equal(final.count, count);
 assert.equal(final.writes, initial.writes + rounds);
 console.log('duration ms', Math.round(performance.now() - start));
 if (rounds === 1) {
-  const [a, b, c] = batch('회의록 반영해줘');
-  await send([a, b, c], { reset: true });
   const reply = async (root, cmd, i, text, opts = {}) => {
     const r = await send([event(i, cmd, root.ts)], opts);
     assert(r.posts[0].text.includes(text));
     assert.equal(r.writes, final.writes);
   };
+  await reply(applied, '그 이유는?', applied.i, '확정 회의록');
+  const unchanged = batch('회의록 반영해줘');
+  const checked = await send(unchanged);
+  assert(
+    checked.posts.every(
+      (p) =>
+        p.text.includes('변경 없음') &&
+        p.text.includes('A → 진행') &&
+        !p.text.includes('승인 또는 반려'),
+    ),
+  );
+  await reply(unchanged[1], '그 이유는?', 1, '확정 회의록');
+  await reply(unchanged[1], '승인', 1, '변경 없음');
+  await reply(unchanged[1], '그 이유는?', 1, '중단', { confirmed: false });
+  console.log('unchanged across six threads, evidence after approval, withdrawal OK');
+  const [a, b, c] = batch('회의록 반영해줘');
+  await send([a, b, c], { reset: true });
   await reply(a, '승인', 1, '요청자만');
   await reply(a, '그 이유는?', 0, '확정 회의록');
   await reply(a, '반려', 0, '반려했습니다');
