@@ -1,0 +1,79 @@
+{
+  "name": "재수집 상태를 확인한 뒤 가상 승인",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "name": "수동 승인 실험 시작",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "approve",
+      "name": "수집 완료와 최신 확정 근거를 검사하고 승인",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [300, 0],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "select lab18.approve('A','reviewer','A') as outcome",
+        "options": {}
+      }
+    },
+    {
+      "id": "receipt",
+      "name": "제안 이력과 업무 상태 재조회",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [630, 0],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "select state, status, revision, verified from lab8.receipt where id='A'",
+        "options": {}
+      }
+    },
+    {
+      "id": "scope",
+      "name": "승인 실험 경계",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [180, -240],
+      "parameters": {
+        "width": 690,
+        "height": 190,
+        "content": "### 가상 승인과 재조회\n재수집 중이면 업무를 바꾸지 않습니다. 새 수집이 끝난 뒤 다시 승인을 요청합니다. 철회된 제안은 폐기합니다. 외부 전송은 하지 않습니다."
+      }
+    }
+  ],
+  "connections": {
+    "수동 승인 실험 시작": {
+      "main": [
+        [
+          {
+            "node": "수집 완료와 최신 확정 근거를 검사하고 승인",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "수집 완료와 최신 확정 근거를 검사하고 승인": {
+      "main": [
+        [
+          {
+            "node": "제안 이력과 업무 상태 재조회",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
