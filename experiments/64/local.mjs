@@ -80,6 +80,7 @@ export async function local({ home, config }, phase) {
       HOME: home,
       PATH: process.env.PATH,
       LAB_MOCK: '1',
+      LAB_CHANNEL_ONLY: '1',
       LAB_PASSWORD: config.password,
       N8N_USER_FOLDER: home,
       N8N_CUSTOM_EXTENSIONS: home + '/team/nodes',
@@ -114,6 +115,8 @@ export async function local({ home, config }, phase) {
     };
   }
   return {
+    publish: (id) =>
+      execFileSync('n8n', ['publish:workflow', '--id=' + id], { ...opts, timeout: 120000 }),
     fixture: () => start(process.execPath, ['team/fixture.mjs']),
     worker: () => start('n8n', ['start']),
     async control(body = {}) {
