@@ -1,0 +1,45 @@
+{
+  "name": "스레드 인용 발송 후보 확인",
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "nodes": [
+    {
+      "id": "start",
+      "name": "가상 발송 대기열 확인 시작",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "candidates",
+      "name": "현재 인용 가능한 이벤트 번호만 조회",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [300, 0],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "select id from lab54.pending() order by id",
+        "options": {}
+      }
+    },
+    {
+      "id": "note",
+      "name": "전송 직전 재검사 필요",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [0, -210],
+      "parameters": {
+        "width": 600,
+        "height": 150,
+        "content": "### 로컬 가상 발송 전용\n번호는 후보입니다. 발송 표시를 기록할 때 조회 조건을 다시 검사합니다. 오류나 빈 결과는 전송하지 않습니다. 외부 전송 노드는 없습니다."
+      }
+    }
+  ],
+  "connections": {
+    "가상 발송 대기열 확인 시작": {
+      "main": [[{ "node": "현재 인용 가능한 이벤트 번호만 조회", "type": "main", "index": 0 }]]
+    }
+  }
+}
