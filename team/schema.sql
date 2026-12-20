@@ -27,3 +27,4 @@ create table if not exists proposal (
  state text not null default 'pending', created timestamptz default now(), primary key(scope,thread)
 );
 create unique index if not exists one_write on proposal(scope) where state='writing';
+alter table proposal add column if not exists review_ts text;

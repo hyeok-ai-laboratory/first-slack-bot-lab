@@ -135,3 +135,18 @@ test('실행기와 봇이 같은 설정을 검사하고 중복 키를 거부한�
   assert.throws(() => readSettings(lines.slice(1).join('\n')), /Check Notion/);
   assert.throws(() => readSettings([...lines, lines[0]].join('\n')), /Duplicate/);
 });
+
+test('보류와 수정 요청은 지정 스레드의 정확한 멘션만 받는다', () => {
+  for (const [cmd, intent] of [
+    ['보류', 'hold'],
+    ['수정 요청', 'edit'],
+  ]) {
+    const text = '<@ULABBOT> ' + cmd;
+    assert.equal(parse({ ...reply, event: { ...reply.event, text } }, cfg)?.intent, intent);
+    assert.equal(parse({ ...root, event: { ...root.event, text } }, cfg), undefined);
+    assert.equal(
+      parse({ ...reply, event: { ...reply.event, text: text + ' 완료' } }, cfg),
+      undefined,
+    );
+  }
+});

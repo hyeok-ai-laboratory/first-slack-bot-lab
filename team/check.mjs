@@ -124,4 +124,40 @@ if (rounds === 1) {
   assert.equal(restored.writes, final.writes + 1);
   assert(restored.posts[0].text.includes('재조회 확인'));
   console.log('scope failures: 6 blocked, ambiguous write: 1, retries: 0, readback OK');
+
+  const newRequest = () => event(0, '회의록 반영해줘');
+  const delayed = newRequest(),
+    first = newRequest(),
+    copy = newRequest();
+  const heldWrites = restored.writes;
+  const unchangedWrites = async (e, expected, options = {}) => {
+    const r = await send([e], options);
+    assert.equal(r.writes, heldWrites);
+    assert(r.posts[0].text.includes(expected));
+  };
+  await unchangedWrites(first, '대기 → 진행', { reset: true });
+  await unchangedWrites(copy, '대기 → 진행');
+  await unchangedWrites(event(1, '보류', first.ts), '요청자만');
+  await unchangedWrites(event(0, '보류', first.ts), '보류했습니다');
+  await unchangedWrites(event(0, '승인', first.ts), '종료');
+  await unchangedWrites(event(0, '승인', copy.ts), '종료');
+  await unchangedWrites(delayed, '이전 요청');
+  const next = newRequest();
+  await unchangedWrites(next, '대기 → 진행');
+  await unchangedWrites(event(0, '수정 요청', next.ts), '수정 요청을 기록');
+  await unchangedWrites(event(0, '승인', next.ts), '종료');
+  await unchangedWrites(newRequest(), '변경된 확정 결정');
+  await unchangedWrites(newRequest(), '변경된 확정 결정', { revise: '진행' });
+  await unchangedWrites(newRequest(), '미확인', { revise: '완료', confirmed: false });
+  await unchangedWrites(newRequest(), '미확인', { confirmed: true, fault: 'source' });
+  const revised = newRequest();
+  await unchangedWrites(revised, '대기 → 완료', { fault: null });
+  await unchangedWrites(event(0, '승인', next.ts), '종료');
+  for (const cmd of ['승인', '승인', '결과']) {
+    const result = await send([event(0, cmd, revised.ts)]);
+    assert.equal(result.writes, heldWrites + 1);
+    assert.equal(result.status, '완료');
+    assert(result.posts[0].text.includes('재조회 확인'));
+  }
+  console.log('hold, edit, delayed request, withdrawal, scope, fresh approval OK; writes 1');
 }
