@@ -14,7 +14,7 @@ const bin = process.env.PATH.split(':')
       ['initdb', 'pg_ctl', 'postgres'].every((file) => existsSync(join(dir, file))),
   );
 export const available = Boolean(bin);
-export async function cluster(run) {
+export async function cluster(run, schema = new URL('./approval.sql', import.meta.url)) {
   if (!available) throw Error('PostgreSQL server binaries required');
   const home = mkdtempSync(join(tmpdir(), 'approval-'));
   const data = join(home, 'data');
@@ -62,7 +62,7 @@ export async function cluster(run) {
       );
     start();
     started = true;
-    await pool.query(readFileSync(new URL('./approval.sql', import.meta.url), 'utf8'));
+    await pool.query(readFileSync(schema, 'utf8'));
     async function restart() {
       await pool.end();
       ctl('stop', '-m', 'fast');
