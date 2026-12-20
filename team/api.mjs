@@ -70,17 +70,18 @@ export async function member(actor) {
   return allowed(info.channel, m, cfg, actor);
 }
 let next = 0;
-async function notion(id, data) {
+export async function notionRequest(path, data, method = 'POST') {
   const wait = Math.max(0, next - Date.now());
   next = Date.now() + wait + (mock ? 0 : 360);
   await delay(wait);
   return request(
-    (mock ? base : 'https://api.notion.com/v1/') + 'pages/' + id,
+    (mock ? base : 'https://api.notion.com/v1/') + path,
     secret.NOTION_TOKEN,
     data,
-    data ? 'PATCH' : 'GET',
+    method,
   );
 }
+const notion = (id, data) => notionRequest('pages/' + id, data, data ? 'PATCH' : 'GET');
 export async function current() {
   return snapshot(...(await Promise.all([notion(cfg.note), notion(cfg.task)])), cfg);
 }
