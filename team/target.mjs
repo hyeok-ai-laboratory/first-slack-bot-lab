@@ -1,4 +1,4 @@
-function id(value) {
+export function id(value) {
   if (
     typeof value !== 'string' ||
     !/^(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(value)
@@ -20,19 +20,20 @@ export function target(settings) {
   return { database, source, note, task };
 }
 
+export function matches(page, expected, cfg) {
+  return (
+    !!expected &&
+    page?.object === 'page' &&
+    page.archived === false &&
+    page.in_trash === false &&
+    id(page.id) === expected &&
+    page.parent?.type === 'data_source_id' &&
+    id(page.parent.database_id) === cfg.database &&
+    id(page.parent.data_source_id) === cfg.source
+  );
+}
 export function inScope(note, task, cfg) {
-  function matches(page, expected) {
-    return (
-      page?.object === 'page' &&
-      page.archived === false &&
-      page.in_trash === false &&
-      id(page.id) === expected &&
-      page.parent?.type === 'data_source_id' &&
-      id(page.parent.database_id) === cfg.database &&
-      id(page.parent.data_source_id) === cfg.source
-    );
-  }
-  return matches(note, cfg.note) && matches(task, cfg.task);
+  return matches(note, cfg.note, cfg) && matches(task, cfg.task, cfg);
 }
 
 export const fixtureTarget = {

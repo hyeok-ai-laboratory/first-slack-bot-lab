@@ -2,6 +2,8 @@ import { createServer } from 'node:http';
 import { WebSocketServer } from 'ws';
 import { target, fixtureTarget } from './target.mjs';
 const cfg = target(fixtureTarget);
+const tasks = new Map();
+let taskWrites = 0;
 let fault;
 function page(id) {
   const parent = { type: 'data_source_id', database_id: cfg.database, data_source_id: cfg.source };
@@ -68,6 +70,41 @@ const server = createServer(async (req, res) => {
   if (url === '/chat.postMessage') {
     posts.push(body);
     return send({ ts: '1700000001.000001' });
+  }
+  if (url === '/data_sources/' + cfg.source)
+    return send({
+      id: cfg.source,
+      parent: { type: 'database_id', database_id: fault === 'database' ? null : cfg.database },
+      properties: { 요청키: { type: 'rich_text' } },
+    });
+  if (url === '/data_sources/' + cfg.source + '/query') {
+    const name = body.filter?.title.equals;
+    return send({
+      has_more: false,
+      results: [...tasks.values()].filter(
+        (p) => !name || p.properties.이름.title[0].plain_text === name,
+      ),
+    });
+  }
+  if (
+    (url === '/pages' && body.parent?.data_source_id === cfg.source) ||
+    (req.method === 'PATCH' && tasks.has(url.slice(7)))
+  ) {
+    const key = url === '/pages' ? crypto.randomUUID().replaceAll('-', '') : url.slice(7);
+    const properties = tasks.get(key)?.properties ?? {
+      확정: { checkbox: false },
+      결정: { rich_text: [] },
+      이름: { title: text(body.properties.이름.title[0].text.content) },
+    };
+    for (const prop of ['상태', '요청키'])
+      properties[prop] = { rich_text: text(body.properties[prop].rich_text[0].text.content) };
+    const row = { ...page(key), last_edited_time: String(++taskWrites), properties };
+    tasks.set(key, row);
+    if (drop) {
+      drop = false;
+      return res.destroy();
+    }
+    return send(row);
   }
   if (url === '/pages/' + cfg.note)
     return send({
@@ -140,6 +177,7 @@ const server = createServer(async (req, res) => {
     }
     return send({
       writes,
+      taskWrites,
       status,
       connected: sockets.size,
       connections,

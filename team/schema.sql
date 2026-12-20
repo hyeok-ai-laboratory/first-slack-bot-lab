@@ -47,3 +47,9 @@ create table if not exists reservations (
  rev int not null default 1, active boolean not null default true, queued boolean not null default false
 );
 create index if not exists upcoming on reservations(scope,due) where active;
+create table if not exists task_requests (
+ scope text not null, thread text not null, actor text not null, event_id text not null,
+ request_key uuid not null default gen_random_uuid(), snapshot jsonb not null,
+ state text not null default 'pending', created timestamptz not null default now(),
+ primary key(scope,thread), unique(request_key)
+);

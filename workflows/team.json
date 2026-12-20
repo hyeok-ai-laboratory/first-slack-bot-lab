@@ -1,6 +1,6 @@
 {
   "id": "TeamApprovalFlow",
-  "name": "팀 회의록 검토와 승인",
+  "name": "팀 예약과 Notion 업무 및 회의록 승인",
   "active": false,
   "settings": {
     "executionOrder": "v1",
@@ -18,7 +18,7 @@
     },
     {
       "id": "review",
-      "name": "멤버 확인 후 예약 처리 또는 회의록 승인 검증",
+      "name": "멤버 확인 후 예약 처리 또는 업무와 회의록 승인 검증",
       "type": "CUSTOM.team",
       "typeVersion": 1,
       "position": [360, 0],
@@ -50,14 +50,14 @@
       "main": [
         [
           {
-            "node": "멤버 확인 후 예약 처리 또는 회의록 승인 검증",
+            "node": "멤버 확인 후 예약 처리 또는 업무와 회의록 승인 검증",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "멤버 확인 후 예약 처리 또는 회의록 승인 검증": {
+    "멤버 확인 후 예약 처리 또는 업무와 회의록 승인 검증": {
       "main": [[{ "node": "스레드 회신 또는 예약 알림 전송", "type": "main", "index": 0 }]]
     }
   }
