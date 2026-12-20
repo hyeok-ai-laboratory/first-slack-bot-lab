@@ -1,18 +1,9 @@
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { setTimeout as wait } from 'node:timers/promises';
+import { mentions, until } from './events.mjs';
 import { local } from '../64/local.mjs';
 import { observe, tick } from '../60/setup.mjs';
 import flow from '../../workflows/service-observation.json' with { type: 'json' };
-
-async function until(label, test, limit = 35000) {
-  const end = Date.now() + limit;
-  while (Date.now() < end) {
-    if (await test()) return;
-    await wait(200);
-  }
-  throw Error('timeout: ' + label);
-}
 
 await observe(
   async (lab) => {
@@ -33,26 +24,7 @@ await observe(
       );
       const pulse = async () => (await pool.query(tick)).rows[0].recorded;
       const status = async () => (await pool.query(flow.nodes[1].parameters.query)).rows[0];
-      let seq = 0;
-      async function ask(cmd, pattern, thread, drop = false) {
-        const ts = String(1700000010 + ++seq) + '.000001';
-        const e = { i: 0, id: 'Task' + seq, cmd, ts, thread };
-        await control({ events: [e, e], drop });
-        await until(
-          'receipt ' + seq,
-          async () =>
-            (await pool.query('select 1 from inbox where event_ts=$1 and sent is not null', [ts]))
-              .rowCount === 1,
-        );
-        const { count, posts } = await control({ from: seq - 1 });
-        assert.equal(count, seq);
-        assert.equal(posts.length, 1);
-        const [post] = posts;
-        assert.equal(post.channel, 'CLABONLY');
-        assert.equal(post.thread_ts, thread ?? ts);
-        assert.match(post.text, pattern);
-        return ts;
-      }
+      const ask = mentions(pool, control);
       for (const [cmd, preview, done, writes] of [
         ['업무 등록 가상점검', /신규 → 대기/, /재조회 확인.*대기/, 1],
         ['업무 가상점검 진행으로 변경해줘', /대기 → 진행/, /재조회 확인.*진행/, 2],
