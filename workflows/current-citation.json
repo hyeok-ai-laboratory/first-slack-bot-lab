@@ -1,0 +1,45 @@
+{
+  "name": "후속 질문과 최신 수집 결과 대조",
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "nodes": [
+    {
+      "id": "start",
+      "name": "가상 질문 조회 시작",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "read",
+      "name": "스레드 인용과 최신 수집본 대조",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [300, 0],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "select event_id, channel, thread_ts, status, citation from lab21.answers order by event_id",
+        "options": {}
+      }
+    },
+    {
+      "id": "scope",
+      "name": "인용 제한",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [0, -210],
+      "parameters": {
+        "width": 600,
+        "height": 150,
+        "content": "### 읽기 전용 실험\n수집 중이거나 수집 실패, 확정 철회, 스레드 근거 불일치 시 unknown과 빈 근거를 반환합니다. 조회 오류는 실행 실패로 남기며 Slack으로 보내지 않습니다."
+      }
+    }
+  ],
+  "connections": {
+    "가상 질문 조회 시작": {
+      "main": [[{ "node": "스레드 인용과 최신 수집본 대조", "type": "main", "index": 0 }]]
+    }
+  }
+}
