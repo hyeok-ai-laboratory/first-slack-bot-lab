@@ -1,0 +1,143 @@
+{
+  "name": "무료 사용 확인과 한도 응답 후 대기",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "name": "가상 시각 검사 시작",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "rules",
+      "name": "열린 업무 조회와 알림 후보 중복 제거",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [300, 0],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "select open_tasks, added from lab14.tick()",
+        "options": {}
+      }
+    },
+    {
+      "id": "claim",
+      "name": "무료 허용 한 건 소비",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [610, 0],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "select ticket from lab34.claim()",
+        "options": {}
+      }
+    },
+    {
+      "id": "quota",
+      "name": "로컬 한도 응답 확인",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [900, 0],
+      "retryOnFail": false,
+      "parameters": {
+        "method": "GET",
+        "url": "",
+        "options": {
+          "timeout": 5000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "finish",
+      "name": "응답 번호와 대기 시간 저장",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [1190, 0],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "select lab34.finish($1::int,$2::int,$3::int) as state",
+        "options": {
+          "queryReplacement": "={{ [ $('무료 허용 한 건 소비').first().json.ticket, $json.statusCode, /^[1-9][0-9]{0,4}$/.test($json.headers['retry-after']) ? Number($json.headers['retry-after']) : 0 ] }}"
+        }
+      }
+    },
+    {
+      "id": "scope",
+      "name": "발송 경계",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [0, -210],
+      "parameters": {
+        "width": 1350,
+        "height": 160,
+        "content": "### 가상 응답 전용\n알림은 먼저 처리합니다. 무료 허용이 없거나 대기 중이면 다음 노드를 실행하지 않습니다. 주소는 검사 도구가 루프백으로만 설정합니다. 응답을 잃으면 자동 재시도하지 않습니다."
+      }
+    }
+  ],
+  "connections": {
+    "가상 시각 검사 시작": {
+      "main": [
+        [
+          {
+            "node": "열린 업무 조회와 알림 후보 중복 제거",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "열린 업무 조회와 알림 후보 중복 제거": {
+      "main": [
+        [
+          {
+            "node": "무료 허용 한 건 소비",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "무료 허용 한 건 소비": {
+      "main": [
+        [
+          {
+            "node": "로컬 한도 응답 확인",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "로컬 한도 응답 확인": {
+      "main": [
+        [
+          {
+            "node": "응답 번호와 대기 시간 저장",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
