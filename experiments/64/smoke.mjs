@@ -15,6 +15,13 @@ async function until(label, fn, limit = 60000) {
   throw Error('timeout: ' + label);
 }
 
+const phase = process.argv[2] ?? 'after';
+const before = phase === 'before';
+const expected = before ? [1, 0, '대기'] : [1, 1, '진행'];
+function checkTask({ patches, writes, status }) {
+  assert.deepEqual([patches, writes, status], expected);
+}
+
 await observe(
   async (lab) => {
     const { pool } = lab;
@@ -23,7 +30,7 @@ await observe(
     );
     const status = async () => (await pool.query(flow.nodes[1].parameters.query)).rows[0];
     const pulse = async () => (await pool.query(tick)).rows[0].recorded;
-    const { control, fixture, worker } = await local(lab);
+    const { control, fixture, worker } = await local(lab, phase);
     const stopFixture = fixture();
     let stop;
     const boot = async (generation) => {
@@ -56,15 +63,23 @@ await observe(
             .rowCount,
       );
       await control({ drop: true, events: [approval] });
-      await until('PATCH', async () => (await control()).writes === 1, 6500);
+      await until('PATCH', async () => (await control()).patches === 1, 6500);
       const [, signal] = await stop('SIGKILL');
       stop = undefined;
       assert.equal(signal, 'SIGKILL');
       await until('socket close', async () => (await control()).connected === 0);
       const held = await status();
       assert.equal(held.pending_writes, 1);
-      assert.equal((await control()).count, 1);
-      console.log('PATCH 1, worker killed before readback, pending writes', held.pending_writes);
+      const frozen = await control();
+      checkTask(frozen);
+      assert.equal(frozen.count, 1);
+      console.log(
+        phase,
+        'PATCH 1, changes',
+        frozen.writes,
+        'worker killed, pending writes',
+        held.pending_writes,
+      );
       await boot(2);
       assert.equal((await status()).service_state, 'unconfirmed');
       await control({ events: [approval], redelivery: true });
@@ -106,18 +121,51 @@ await observe(
       assert(retry.seconds >= 90);
       console.log('approval receipt seconds', retry.seconds);
       const after = await control({ from: 1 });
-      assert.equal(after.writes, 1);
-      assert.equal(after.status, '진행');
+      checkTask(after);
+      const message = before ? '반영 여부 미확인' : '재조회 확인';
       assert.equal(after.count, 3);
       assert.equal(after.posts.length, 2);
       assert(
         after.posts.every(
-          (p) =>
-            p.channel === 'CLABONLY' && p.thread_ts === root.ts && p.text.includes('재조회 확인'),
+          (p) => p.channel === 'CLABONLY' && p.thread_ts === root.ts && p.text.startsWith(message),
         ),
       );
-      assert.equal((await pool.query("select 1 from proposal where state='applied'")).rowCount, 1);
+      assert.deepEqual((await pool.query('select state from proposal')).rows, [
+        { state: before ? 'writing' : 'applied' },
+      ]);
       assert.equal((await pool.query('select 1 from inbox')).rowCount, 3);
+      if (before) {
+        // An unrelated event ID on a new thread must not bypass the unresolved write.
+        const other = { ...root, id: 'Other', ts: '1700000010.000001' };
+        const approve = {
+          ...approval,
+          id: 'ApproveOther',
+          ts: '1700000012.000001',
+          thread: other.ts,
+        };
+        for (const event of [other, approve]) {
+          await control({ events: [event] });
+          await until(
+            'second thread receipt',
+            async () =>
+              (
+                await pool.query('select 1 from inbox where event_ts=$1 and sent is not null', [
+                  event.ts,
+                ])
+              ).rowCount,
+          );
+        }
+        const blocked = await control({ from: 3 });
+        checkTask(blocked);
+        assert.equal(blocked.posts.length, 2);
+        assert(blocked.posts.every((p) => p.channel === 'CLABONLY' && p.thread_ts === other.ts));
+        assert(blocked.posts[0].text.includes('대기 → 진행'));
+        assert(blocked.posts[1].text.startsWith(message));
+        assert.deepEqual((await pool.query('select state from proposal order by thread')).rows, [
+          { state: 'writing' },
+          { state: 'pending' },
+        ]);
+      }
       await until('fresh pulse', pulse);
       const recovered = await status();
       assert.deepEqual(
@@ -127,10 +175,16 @@ await observe(
           recovered.pending_writes,
           recovered.clean_samples,
         ],
-        ['collecting', 0, 0, 1],
+        before ? ['unconfirmed', 0, 1, 0] : ['collecting', 0, 0, 1],
       );
       console.log(
-        'generation 2, replay ACK, writes 1, approval replies 1, result replies 1, pending 0, clean samples 1',
+        'generation 2, replay ACK, approval replies 1, result replies 1,',
+        before ? 'second approval blocked,' : '',
+        recovered.service_state,
+        'pending',
+        recovered.pending_writes,
+        'clean samples',
+        recovered.clean_samples,
       );
     } finally {
       try {

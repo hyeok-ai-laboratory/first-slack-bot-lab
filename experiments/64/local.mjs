@@ -6,7 +6,8 @@ import { resolve } from 'node:path';
 import { availablePort } from '../40/startup.mjs';
 
 const host = '127.0.0.1';
-export function configure(path, code, base, home, port) {
+export function configure(path, code, base, home, port, phase = 'after') {
+  assert(['before', 'after'].includes(phase), 'expected before or after');
   const replace = (original, replacement) => {
     assert(code.includes(original), 'unexpected mock source: ' + path);
     code = code.replaceAll(original, replacement);
@@ -25,13 +26,22 @@ export function configure(path, code, base, home, port) {
       'server.listen(8080);',
       'server.listen(' + Number(base.split(':')[1]) + ",'127.0.0.1');",
     );
-    // The fixture has already applied PATCH. Hold the response until the worker exits.
-    replace('return res.destroy();', 'return;');
+    // Only the mock copy counts requests separately from applied writes.
+    function onceOnly(original, replacement) {
+      assert.equal(code.split(original).length, 2, 'unexpected mock source: ' + original);
+      code = code.replace(original, replacement);
+    }
+    onceOnly('writes = 0,', 'patches = 0, writes = 0,');
+    const start = "if (req.method === 'PATCH') {";
+    const hold = 'if (drop) { drop = false; return; }';
+    onceOnly(start, start + ' patches++; ' + (phase === 'before' ? hold : ''));
+    onceOnly('return res.destroy();', 'return;');
+    onceOnly('      writes,', '      patches, writes,');
   }
   return code;
 }
 
-export async function local({ home, config }) {
+export async function local({ home, config }, phase) {
   const ports = new Set();
   while (ports.size < 3) ports.add(await availablePort(host));
   const [api, editor, broker] = ports;
@@ -51,7 +61,7 @@ export async function local({ home, config }) {
     'nodes/TeamTrigger.node.js',
   ]) {
     const source = readFileSync('team/' + path, 'utf8');
-    writeFileSync(home + '/team/' + path, configure(path, source, base, home, config.port));
+    writeFileSync(home + '/team/' + path, configure(path, source, base, home, config.port, phase));
   }
   const opts = {
     cwd: home,
