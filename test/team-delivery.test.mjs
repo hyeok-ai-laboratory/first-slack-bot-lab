@@ -19,7 +19,8 @@ test(
     const cfg = target(fixtureTarget);
     const { channel } = fixtures();
     const posts = [];
-    let moved = false,
+    let drop = false,
+      moved = false,
       writes = 0;
     const text = (plain_text) => [{ type: 'text', plain_text }];
     t.mock.method(globalThis, 'fetch', async (url, opts) => {
@@ -47,6 +48,7 @@ test(
           return ok({ members: ['ULABBOT', 'ULABUSER'] });
         case '/chat.postMessage':
           posts.push(JSON.parse(opts.body).text);
+          if (drop) throw Error('lost reply');
           return ok({ ts: '1700000000.000002' });
         case '/pages/' + cfg.note:
           return ok({
@@ -70,7 +72,7 @@ test(
       }
     });
     await cluster(
-      async ({ pool, config }) => {
+      async ({ pool, config, restart }) => {
         Object.assign(api.pool.options, config);
         try {
           await api.init();
@@ -81,6 +83,28 @@ test(
             );
             assert.equal(await processEvent(id), true);
           };
+          await event('EvConcurrent', 'parallel', 'preview');
+          await Promise.all(Array.from({ length: 6 }, () => respond('EvConcurrent')));
+          const parallel = posts.length;
+          await event('EvLost', 'lost', 'preview');
+          drop = true;
+          await assert.rejects(respond('EvLost'), /lost reply/);
+          drop = false;
+          // Drain the separate API client pool before restarting the disposable DB.
+          const clients = await Promise.all(
+            Array.from({ length: api.pool.totalCount }, () => api.pool.connect()),
+          );
+          for (const client of clients) client.release(true);
+          pool = await restart();
+          await api.init();
+          assert.equal(await processEvent('EvLost'), false);
+          await respond('EvLost');
+          console.log('simultaneous', parallel, 'ambiguous', posts.length - parallel);
+          assert.equal(parallel, 1);
+          assert.equal(posts.length, 2);
+          await event('EvDeny', 'lost', 'approve');
+          await respond('EvDeny');
+          assert.match(posts.at(-1), /제안이 전달된 다음/);
           await event('EvPreview', 'a', 'preview');
           moved = true;
           assert.equal(await processEvent('EvPreview'), true);
