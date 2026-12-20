@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/heads/main) echo 'main에는 PR로 반영하세요.' >&2; exit 1 ;;
+    refs/heads/*) node scripts/task.mjs gate "$local_sha" "${remote_ref#refs/heads/}" ;;
+  esac
+done

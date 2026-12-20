@@ -1,0 +1,53 @@
+name: '리팩토링 (refactor)'
+description: '기존 구조의 문제, 개선 방향, 유지할 동작 기록'
+title: '[REFACTOR] '
+labels: ['type: refactor']
+body:
+  - type: textarea
+    id: field-0
+    attributes:
+      label: 배경과 목적
+    validations:
+      required: true
+  - type: textarea
+    id: field-1
+    attributes:
+      label: 작업 범위와 제외 범위
+    validations:
+      required: true
+  - type: textarea
+    id: field-2
+    attributes:
+      label: 기존 구조의 문제
+    validations:
+      required: true
+  - type: textarea
+    id: field-3
+    attributes:
+      label: 개선 방향
+    validations:
+      required: true
+  - type: textarea
+    id: field-4
+    attributes:
+      label: 유지할 동작
+    validations:
+      required: true
+  - type: textarea
+    id: field-5
+    attributes:
+      label: 작업 목록과 완료 조건
+    validations:
+      required: true
+  - type: textarea
+    id: field-6
+    attributes:
+      label: 검증 방법과 예상 비용
+    validations:
+      required: true
+  - type: textarea
+    id: field-7
+    attributes:
+      label: 관련 자료
+    validations:
+      required: false
