@@ -16,13 +16,13 @@ setup은 이 저장소의 core.hooksPath만 변경한다. 해제하려면 `git c
 
 ## 이슈부터 PR까지
 
-1. [이슈 양식](../../issues/new/choose)에서 exp, feat, fix, refactor, infra, docs, test, chore 중 하나를 고른다. 제목 접두사를 유지한다.
+1. [이슈 양식](https://github.com/hyeok-ai-laboratory/first-slack-bot-lab/issues/new/choose)에서 exp, feat, fix, refactor, infra, docs, test, chore 중 하나를 고른다. 제목 접두사를 유지한다.
 2. 예를 들어 12번 실험이면 아래 명령으로 최신 main에서 브랜치를 시작한다.
 
 ```sh
 npm run task -- start exp 12-meeting-notes
 npm run format
-git add -p
+git add -p  # 새 파일은 경로를 지정해 별도로 추가
 git commit -m "exp: 회의록 추출 기준 검증 (#12)"
 ```
 

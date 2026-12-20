@@ -21,7 +21,10 @@ export function validatePR({ branch, title, body, sha }) {
       .replace(/<!--[\s\S]*?-->/g, '')
       .split(/^## /m)
       .slice(1)
-      .map((s) => [s.split('\n')[0].trim(), s.slice(s.indexOf('\n') + 1).trim()]),
+      .map((section) => {
+        const [heading, ...lines] = section.split('\n');
+        return [heading.trim(), lines.join('\n').trim()];
+      }),
   );
   for (const [, heading] of template(type).matchAll(/^## (.+)$/gm))
     assert(sections.get(heading), '비어 있는 항목: ' + heading);

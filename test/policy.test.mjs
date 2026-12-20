@@ -25,3 +25,19 @@ test('다른 브랜치나 이전 커밋의 증거는 사용할 수 없다', () =
   assert.throws(() => verifyProof(proof, sha, 'feat/2-slack'));
   assert.throws(() => verifyProof(proof, 'other', branch));
 });
+
+test('마지막 항목이 제목뿐인 PR은 반려한다', () => {
+  const branch = 'chore/1-dev-environment';
+  const body = template('chore')
+    .replace('Closes #', 'Closes #1')
+    .replace(/<!--.*?-->/g, sha)
+    .trim()
+    .split('\n')
+    .slice(0, -1)
+    .join('\n')
+    .trim();
+  assert.throws(
+    () => validatePR({ branch, title: '[CHORE] 설정 (#1)', body, sha }),
+    /비어 있는 항목/,
+  );
+});

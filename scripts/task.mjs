@@ -69,15 +69,17 @@ switch (action) {
     fs.writeFileSync(record, JSON.stringify({ sha, branch, command: second, summary: arg }));
     const draft = path('lab-pr.md');
     const previous = fs.existsSync(draft) ? fs.readFileSync(draft, 'utf8') : '';
-    const base = previous.includes('Closes #' + id + '\n')
+    const base = previous.split(/\r?\n/).includes('Closes #' + id)
       ? previous
       : template(type).replace('Closes #', 'Closes #' + id);
     fs.writeFileSync(
       draft,
-      base.replace(
-        /## 실행 증거\n[\s\S]*?(?=\n## )/,
-        () => '## 실행 증거\n\n' + sha + '\n\n' + arg + '\n',
-      ),
+      base
+        .replace(/\r/g, '')
+        .replace(
+          /## 실행 증거\n[\s\S]*?(?=\n## )/,
+          () => '## 실행 증거\n\n' + sha + '\n\n' + arg + '\n',
+        ),
     );
     console.log('PR 초안 작성:', draft);
     break;
@@ -95,7 +97,20 @@ switch (action) {
     gate(sha, branch);
     git('push', '-u', 'origin', branch);
     console.log(
-      gh('pr', 'create', '--base', 'main', '--head', branch, '--title', title, '--body-file', file),
+      gh(
+        'pr',
+        'create',
+        '--base',
+        'main',
+        '--head',
+        branch,
+        '--title',
+        title,
+        '--body-file',
+        file,
+        '--label',
+        'type: ' + info.type,
+      ),
     );
     break;
   }
