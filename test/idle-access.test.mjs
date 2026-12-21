@@ -12,7 +12,8 @@ test(
     const api = await import('../team/api.mjs');
     const { scheduledCollection } = await import('../team/approval.mjs');
     const [auth, info, members, , note, task] = sample();
-    let offline = false,
+    let duringRead,
+      offline = false,
       reads = 0,
       other = 0;
     t.mock.method(globalThis, 'fetch', async (url, opts) => {
@@ -26,6 +27,7 @@ test(
         ['/pages/' + ids.task]: task,
       }[path];
       if (path.startsWith('/pages/')) reads++;
+      if (path === '/pages/' + ids.task) duringRead?.();
       if (!row || opts.method === 'PATCH') other++;
       return Response.json(row);
     });
@@ -51,6 +53,30 @@ test(
           assert(await scheduledCollection());
           assert.match(await status(), /collection=ready timely=true samples=1 /);
           assert.equal(reads, 4);
+          for (const change of ['joined', 'offline']) {
+            await pool.query(
+              "insert into proposal(scope,thread,actor,snapshot) values($1,$2,'ULAB','{}')",
+              [api.cfg.scope, change],
+            );
+            duringRead = () => {
+              if (change === 'joined') members.members.push('UOTHER');
+              else offline = true;
+            };
+            const before = reads;
+            assert.equal(await scheduledCollection(), false, change);
+            assert.equal(reads, before + 2);
+            assert.match(await status(), /collection=audience timely=true samples=0 /);
+            const closed = await pool.query(
+              "select 1 from proposal where scope=$1 and thread=$2 and state='stale'",
+              [api.cfg.scope, change],
+            );
+            assert.equal(closed.rowCount, 1);
+            duringRead = undefined;
+            if (change === 'joined') members.members.pop();
+            offline = false;
+            assert(await scheduledCollection());
+            assert.match(await status(), /collection=ready timely=true samples=1 /);
+          }
           assert.equal(other, 0);
           assert.equal((await pool.query('select 1 from inbox')).rowCount, 0);
         } finally {
