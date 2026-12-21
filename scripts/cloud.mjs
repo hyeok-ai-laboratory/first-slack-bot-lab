@@ -75,23 +75,35 @@ const query = (sql) =>
 const health =
   "select connected and boot=pg_postmaster_start_time() and observed>now()-interval '30 seconds' from socket_health";
 async function ready(mock, previous) {
-  for (let i = 0; i < 90; i++) {
-    await sleep(2000);
+  if (mock) {
+    // One process polls the fake socket without competing with n8n startup.
+    run(
+      'exec',
+      '-T',
+      'fixture',
+      'node',
+      '--input-type=module',
+      '-e',
+      `
+      import {setTimeout as sleep} from 'node:timers/promises';
+      const end=Date.now()+720000;
+      while(Date.now()<end){
+        try{
+          const response=await fetch('http://fixture:8080/control',{method:'POST',body:'{}',signal:AbortSignal.timeout(5000)});
+          if((await response.json()).connected===1)process.exit(0);
+        }catch{/* fixture starting */}
+        await sleep(2000);
+      }
+      throw Error('Mock socket not ready');
+    `,
+    );
+    return;
+  }
+  const end = Date.now() + 720000;
+  while (Date.now() < end) {
+    await sleep(8000);
     try {
-      if (
-        mock
-          ? capture('docker', [
-              ...base,
-              'exec',
-              '-T',
-              'fixture',
-              'node',
-              '-e',
-              "fetch('http://fixture:8080/control',{method:'POST',body:'{}'}).then(r=>r.json()).then(r=>console.log(r.connected))",
-            ]) === '1'
-          : query(health + ' where generation>' + previous) === 't'
-      )
-        return;
+      if (query(health + ' where generation>' + previous) === 't') return;
     } catch {
       /* wait for startup */
     }
