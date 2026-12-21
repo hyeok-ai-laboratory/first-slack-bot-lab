@@ -1,12 +1,12 @@
-import { readSettings } from './target.mjs';
+import { requireReady } from './preflight.mjs';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { writeFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { writeFileSync, existsSync, mkdirSync } from 'node:fs';
 mkdirSync('.local', { recursive: true, mode: 0o700 });
 const action = process.argv[2];
 const live = ['live', 'stop-live', 'live-logs'].includes(action);
 if (action === 'live') {
-  readSettings(readFileSync('.local/team.env', 'utf8'));
+  await requireReady('.local/team.env');
 }
 const name = live ? 'toast-private' : 'toast-six';
 const path = '.local/' + name + '.env';

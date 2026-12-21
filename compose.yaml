@@ -35,6 +35,9 @@ services:
     entrypoint: ['/bin/sh', '-ec']
     command:
       - |
+        if [ "$$LAB_MOCK" != "1" ]; then
+          node --input-type=module -e "import { requireReady } from '/opt/team/preflight.mjs'; await requireReady('/run/secrets/team')"
+        fi
         n8n import:workflow --input=/opt/team.json
         n8n publish:workflow --id=TeamApprovalFlow
         exec n8n start
