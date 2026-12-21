@@ -1,0 +1,53 @@
+{
+  "name": "이전 수집의 미발송 인용 종료",
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "nodes": [
+    {
+      "id": "start",
+      "name": "가상 발송 대기열 확인 시작",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "candidates",
+      "name": "발송 전 수집 번호가 바뀐 인용만 종료하고 건수 확인",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [300, 0],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "select lab114.retire() as retired",
+        "options": {}
+      }
+    },
+    {
+      "id": "note",
+      "name": "미확인 전송 보존",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [0, -210],
+      "parameters": {
+        "width": 600,
+        "height": 150,
+        "content": "### 로컬 가상 발송 전용\n일치했던 이전 인용 중 발송을 시작하지 않은 건만 한 번에 최대 50개 종료합니다. 잠긴 건은 다음 실행에 다시 확인합니다. 전송 시도, 접수 기록과 기존 관찰 표본은 변경하지 않습니다."
+      }
+    }
+  ],
+  "connections": {
+    "가상 발송 대기열 확인 시작": {
+      "main": [
+        [
+          {
+            "node": "발송 전 수집 번호가 바뀐 인용만 종료하고 건수 확인",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
