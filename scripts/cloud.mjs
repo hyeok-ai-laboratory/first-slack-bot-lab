@@ -24,6 +24,11 @@ const env = {
 };
 const capture = (command, args) => execFileSync(command, args, { env, encoding: 'utf8' }).trim();
 const head = capture('git', ['rev-parse', 'HEAD']);
+if (
+  ['test', 'deploy'].includes(action) &&
+  !['pg', 'ws'].every((name) => existsSync('node_modules/' + name + '/package.json'))
+)
+  throw Error('Run npm ci --ignore-scripts in the selected worktree');
 if (!mock) {
   if (!['status', 'deploy', 'pause'].includes(action))
     throw Error('test | status | deploy SHA | pause');
@@ -119,7 +124,11 @@ else {
     if (process.env.TOAST_HOME)
       writeFileSync(resolve(root, 'verified-' + head), head, { mode: 0o600 });
   } else {
-    if (process.argv[3] !== head || !existsSync(resolve(root, 'verified-' + head)))
+    if (
+      process.argv[3] !== head ||
+      !existsSync(resolve(root, 'verified-' + head)) ||
+      readFileSync(resolve(root, 'verified-' + head), 'utf8') !== head
+    )
       throw Error('Test and pin the exact commit first');
     const current = resolve(root, 'release');
     if (existsSync(current)) {
