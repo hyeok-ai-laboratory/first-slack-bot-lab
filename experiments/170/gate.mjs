@@ -42,7 +42,7 @@ export function evaluate(raw, state, now) {
   }
 }
 
-export function receiver(dir, clock = Date.now) {
+export function receiver(dir, clock = Date.now, creditDir = dir) {
   const path = join(dir, 'runtime-state.json');
   let broken = false;
   return function check(ts, expected) {
@@ -51,7 +51,7 @@ export function receiver(dir, clock = Date.now) {
       const state = JSON.parse(readFileSync(path, 'utf8'));
       let raw = '';
       try {
-        raw = readFileSync(join(dir, 'credit.json'), 'utf8');
+        raw = readFileSync(join(creditDir, 'credit.json'), 'utf8');
       } catch {}
       const next = evaluate(raw, state, clock());
       writeFileSync(path + '.next', JSON.stringify(next), { mode: 0o600, flush: true });
