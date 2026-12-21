@@ -7,7 +7,7 @@ let sql;
 try {
   sql = query(command);
 } catch {
-  console.error('status | pause N | resume N');
+  console.error('status | pause N | resume N | observe N');
   process.exit(2);
 }
 try {
@@ -44,10 +44,14 @@ try {
     },
   );
   if (result.status !== 0) throw Error('unknown');
-  const { line, code } = report(result.stdout);
+  const { line, code } = report(result.stdout, command);
   console.log(line);
   process.exitCode = code;
 } catch {
-  console.error('전환 결과 미확인. status로 상태를 다시 확인하세요.');
+  console.error(
+    command.startsWith('observe ')
+      ? '관찰 결과 미확인. status로 상태를 다시 확인하세요.'
+      : '전환 결과 미확인. status로 상태를 다시 확인하세요.',
+  );
   process.exitCode = 1;
 }
