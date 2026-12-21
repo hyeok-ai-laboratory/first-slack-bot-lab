@@ -1,3 +1,4 @@
+import { linkFor, queryFor, checkedStatus } from './progress.mjs';
 import { fixtureTarget, target, readSettings, matches } from './target.mjs';
 import pg from 'pg';
 import { readFileSync } from 'node:fs';
@@ -104,3 +105,29 @@ export const update = (status) =>
   notion(cfg.task, {
     properties: { 상태: { rich_text: [{ type: 'text', text: { content: status } }] } },
   });
+
+export async function linkedStatus() {
+  const settings = mock
+    ? JSON.stringify({
+        scope: cfg.scope,
+        repo: 'RepoLab',
+        issue: 'IssueLab',
+        pr: 'PullLab',
+        project: 'BoardLab',
+        item: 'ItemLab',
+        waiting: 'opt1',
+        active: 'opt2',
+        done: 'opt3',
+        issueNumber: 7,
+        prNumber: 9,
+      })
+    : secret.GITHUB_LINK;
+  const link = linkFor(settings, cfg.scope);
+  if (!link || (!mock && !secret.GITHUB_READ_TOKEN)) return;
+  const response = await request(
+    mock ? base + 'graphql' : 'https://api.github.com/graphql',
+    mock ? 'fixture' : secret.GITHUB_READ_TOKEN,
+    queryFor(link),
+  );
+  return checkedStatus(link, response);
+}
