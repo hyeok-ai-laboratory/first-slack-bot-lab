@@ -1,3 +1,4 @@
+import { track } from '../experiments/236/drain.mjs';
 import test from 'node:test';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -13,6 +14,7 @@ function scenario(label, work) {
       const { home, pool } = lab;
       await pool.query(schema());
       const db = new pg.Pool(await restricted(lab));
+      const close = track(db);
       const create = async (name) => {
         const dir = join(home, name);
         const f = prepare(dir, port);
@@ -22,7 +24,7 @@ function scenario(label, work) {
       try {
         await work({ db, pool, create });
       } finally {
-        await db.end();
+        await close();
       }
     }, empty),
   );
