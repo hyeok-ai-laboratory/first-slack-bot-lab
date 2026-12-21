@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { availablePort } from '../40/startup.mjs';
 
@@ -65,6 +65,7 @@ export async function local({ home, config }, phase) {
     'fixture.mjs',
     'schema.sql',
     'policy.mjs',
+    ...(existsSync('team/progress.mjs') ? ['progress.mjs'] : []),
     'target.mjs',
     ...(phase === 'tasks' ? ['calendar.mjs', 'schedule.mjs', 'tasks.mjs', 'task-command.mjs'] : []),
     'nodes/Team.node.js',
