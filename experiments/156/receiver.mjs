@@ -10,10 +10,11 @@ import { local } from '../64/local.mjs';
 import { until } from '../74/events.mjs';
 import { configure, inject } from '../142/fixture.mjs';
 
+const runtime = process.argv[2] === 'runtime';
 const batch = process.argv[2] === 'batch';
 const notice = process.argv[2] === 'notice';
 const proposal = notice || process.argv[2] === 'proposal';
-assert(process.argv.length === 2 || ((batch || proposal) && process.argv.length === 3));
+assert(process.argv.length === 2 || ((runtime || batch || proposal) && process.argv.length === 3));
 const read = (path) => readFileSync(path, 'utf8');
 await isolated(async (lab) => {
   const { pool, home } = lab;
@@ -36,11 +37,16 @@ await isolated(async (lab) => {
   }
   writeFileSync(team + 'fixture.mjs', server);
   copyFileSync('team/write-control.sql', team + 'write-control.sql');
+  if (runtime) {
+    const { install } = await import('../170/install.mjs');
+    install(home);
+  }
   const stopFixture = fixture();
   let stop;
   let count = 0;
-  async function send(cmd, thread) {
-    const ts = (Date.now() / 1000).toFixed(3) + String(++count).padStart(3, '0');
+  async function send(cmd, thread, stamp) {
+    count++;
+    const ts = stamp ?? (Date.now() / 1000).toFixed(3) + String(count).padStart(3, '0');
     const e = { cmd, thread, ts, id: 'Vector' + count, i: 0 };
     await control({ events: [e, e] });
     await until('both acks', async () => (await control()).acks === 2 * count);
@@ -71,6 +77,11 @@ await isolated(async (lab) => {
     await pool.query(read('experiments/154/bind.sql'));
     await pool.query('create table lab156_decision(event_id text, allowed boolean not null)');
     await pool.query(read('experiments/158/notice.sql'));
+    if (runtime) {
+      const { check } = await import('../170/check.mjs');
+      await check({ home, pool, control, send, receipt });
+      return;
+    }
     if (batch) {
       const { check } = await import('../165/check.mjs');
       await check({
