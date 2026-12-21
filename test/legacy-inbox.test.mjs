@@ -8,7 +8,8 @@ const schema = new URL('../team/schema.sql', import.meta.url);
 const migrate = readFileSync(schema, 'utf8');
 // These views did not exist on the legacy database. Remove them before
 // reconstructing its inbox, then require migration to recreate them.
-const oldViews = 'drop view joint_observation; drop view bot_observation; drop view bot_now;';
+const oldViews =
+  'drop view joint_observation; drop view bot_observation; drop view bot_window; drop view bot_now;';
 
 test(
   '구버전 발송 미확인 행은 초기화 후 직접 처리하거나 다시 보내지 않는다',

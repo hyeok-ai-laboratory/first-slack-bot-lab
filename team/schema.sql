@@ -97,7 +97,7 @@ $$;
 revoke execute on function record_bot_sample() from public;
 
 -- Use receipt order, including when the clock moves backwards.
-create or replace view bot_observation as
+create or replace view bot_window as
 with steps as (
  select *,lag(observed) over w as prior_time,
    lag(boot) over w as prior_boot, lag(generation) over w as prior_generation
@@ -129,6 +129,10 @@ select case
  l.observed as latest, r.samples as clean_samples, r.seconds as clean_seconds,
  n.posts as pending_posts, n.writes as pending_writes, r.clean_since, n.observed as checked_at
 from bot_now n cross join recent r left join last_record l on true;
+
+-- Preserve the existing interface so a previous receiver can recreate its view.
+create or replace view bot_observation as
+select state,latest,clean_samples,clean_seconds,pending_posts,pending_writes from bot_window;
 
 create table if not exists note_history (
  scope text not null, edited timestamptz not null, decision text not null,
@@ -178,7 +182,7 @@ with coverage as (
      greatest(0,floor(extract(epoch from
        least(n.scheduled_at,b.latest)-greatest(n.run_since,b.clean_since))))::bigint
    end as overlap_seconds
- from note_sync n cross join bot_observation b
+ from note_sync n cross join bot_window b
 )
 select *,coalesce(receiver='sampled_24h' and outcome='ready' and timely
   and run_samples>=1441 and overlap_seconds>=86400,false) as sampled_24h

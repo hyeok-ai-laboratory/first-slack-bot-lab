@@ -183,3 +183,15 @@ test(
       assert.equal((await read()).run_samples, '1');
     }),
 );
+
+test('이전 수신기가 기존 6열 뷰를 다시 설치하고 재업그레이드할 수 있다', { skip: !available }, () =>
+  run(async ({ pool }) => {
+    await pool.query(`create or replace view bot_observation as
+ select 'empty'::text as state,null::timestamptz as latest,0::bigint as clean_samples,
+  0::bigint as clean_seconds,0::bigint as pending_posts,0::bigint as pending_writes`);
+    await pool.query(readFileSync(schema, 'utf8'));
+    await connect(pool);
+    await record(pool);
+    assert.equal((await report(pool)).state, 'collecting');
+  }),
+);
