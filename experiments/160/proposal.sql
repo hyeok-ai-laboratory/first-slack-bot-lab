@@ -5,8 +5,9 @@ select * from public.inbox
 where sent is not null and sending is null and receipt_verified
   and not legacy_hold and suppressed_at is null and event_ts<response_ts;
 
-create view lab160.proposal_requests as
-select e.id,r.id as root_id,e.actor,e.thread,b.source,b.revision,n.decision as quote
+create view lab160.checked as
+select e.id,r.id as root_id,e.actor,e.thread,b.source,b.revision,n.decision as quote,
+  p.state,e.reply,e.reply_snapshot,c.citation,b.edited
 from public.inbox e
 join lab54.binding b using(scope)
 join public.proposal p on (p.scope,p.thread,p.actor)=(e.scope,e.thread,e.actor)
@@ -26,17 +27,21 @@ where b.style='single' and e.intent='why' and e.sent is null and e.sending is nu
   and n.decision=b.source||' → '||(p.snapshot->>'after')
   and r.reply=b.source||' · '||(p.snapshot->>'before')||' → '||(p.snapshot->>'after')||
     E'\n'||c.citation||E'\n30분 안에 이 스레드에서 봇을 멘션해 승인, 보류, 수정 요청, 반려 중 하나를 입력하세요.'
-  and e.reply=c.citation||' · '||b.edited||E'\n변경 사유 미확인 · 결정 내용만 확인했습니다.'
   and ((p.state='pending' and p.created>clock_timestamp()-interval '30 minutes'
         and e.reply_snapshot=p.snapshot)
-    or (p.state='applied' and e.reply_snapshot=p.snapshot||jsonb_build_object(
-        'before',p.snapshot->>'after','taskTime',e.reply_snapshot->>'taskTime')
-      and length(e.reply_snapshot->>'taskTime')>0
-      and exists(select from lab160.delivered a
+    or (p.state='applied' and exists(select from lab160.delivered a
         where (a.scope,a.thread,a.actor)=(p.scope,p.thread,p.actor)
           and a.intent='approve' and r.response_ts<a.event_ts and a.response_ts<e.event_ts
-          and a.reply_snapshot=e.reply_snapshot
+          and a.reply_snapshot=p.snapshot||jsonb_build_object(
+            'before',p.snapshot->>'after','taskTime',a.reply_snapshot->>'taskTime')
+          and length(a.reply_snapshot->>'taskTime')>0
+          and (e.reply_snapshot is null or a.reply_snapshot=e.reply_snapshot)
           and a.reply='재조회 확인 · '||b.source||' 상태 '||(p.snapshot->>'after'))));
+
+create view lab160.proposal_requests as
+select id,root_id,actor,thread,source,revision,quote
+from lab160.checked where reply_snapshot is not null
+  and reply=citation||' · '||edited||E'\n변경 사유 미확인 · 결정 내용만 확인했습니다.';
 
 create or replace view lab154.requests as
 select * from lab54.lookup_requests union all select * from lab160.proposal_requests;
@@ -55,5 +60,5 @@ begin
 end;
 $$;
 create trigger lock_receipts before update of sending on public.inbox
-for each row when (new.sending is not null and old.intent='why' and old.reply_snapshot is not null
-  and not (old.reply_snapshot ? 'lookup')) execute function lab160.lock_receipts();
+for each row when (new.sending is not null and old.intent='why'
+  and (old.reply_snapshot is null or not (old.reply_snapshot ? 'lookup'))) execute function lab160.lock_receipts();
