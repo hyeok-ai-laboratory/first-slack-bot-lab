@@ -11,7 +11,8 @@ import { until } from '../74/events.mjs';
 import { configure, inject } from '../142/fixture.mjs';
 
 const alerts = process.argv[2] === 'alerts';
-const known = alerts || process.argv[2] === 'known';
+const reboot = process.argv[2] === 'reboot';
+const known = reboot || alerts || process.argv[2] === 'known';
 const late = known || process.argv[2] === 'claimed';
 const runtime = late || process.argv[2] === 'runtime';
 const batch = process.argv[2] === 'batch';
@@ -82,26 +83,14 @@ await isolated(async (lab) => {
     await pool.query(read('experiments/154/bind.sql'));
     await pool.query('create table lab156_decision(event_id text, allowed boolean not null)');
     await pool.query(read('experiments/158/notice.sql'));
-    if (runtime) {
-      if (alerts) {
-        const { check } = await import('../175/check.mjs');
-        await check({ home, pool, control, send, receipt });
-        return;
-      }
-      if (late) {
-        const { check } = await import('../172/check.mjs');
-        await check({ known, home, pool, control, send, receipt });
-        return;
-      }
-      const { check } = await import('../170/check.mjs');
-      await check({ home, pool, control, send, receipt });
-      return;
-    }
-    if (batch) {
-      const { check } = await import('../165/check.mjs');
+    if (batch || reboot) {
+      const { check } = reboot
+        ? await import('../178/check.mjs')
+        : await import('../165/check.mjs');
       await check({
-        control,
+        home,
         pool,
+        control,
         restart: async () => {
           await stop();
           stop = undefined;
@@ -116,6 +105,21 @@ await isolated(async (lab) => {
           return db;
         },
       });
+      return;
+    }
+    if (runtime) {
+      if (alerts) {
+        const { check } = await import('../175/check.mjs');
+        await check({ home, pool, control, send, receipt });
+        return;
+      }
+      if (late) {
+        const { check } = await import('../172/check.mjs');
+        await check({ known, home, pool, control, send, receipt });
+        return;
+      }
+      const { check } = await import('../170/check.mjs');
+      await check({ home, pool, control, send, receipt });
       return;
     }
     if (proposal) {
