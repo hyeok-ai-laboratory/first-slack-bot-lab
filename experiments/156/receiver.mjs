@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, copyFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { target, fixtureTarget } from '../../team/target.mjs';
+import { refresh } from '../18/setup.mjs';
+import { pages, withdrawn } from '../48/sample.mjs';
+import { isolated } from '../50/search.mjs';
+import { install } from '../54/setup.mjs';
+import { local } from '../64/local.mjs';
+import { until } from '../74/events.mjs';
+import { configure, inject } from '../142/fixture.mjs';
+
+const read = (path) => readFileSync(path, 'utf8');
+await isolated(async (lab) => {
+  const { pool, home } = lab;
+  await pool.query(read('team/schema.sql'));
+  const team = home + '/team/';
+  mkdirSync(team + 'nodes', { recursive: true });
+  writeFileSync(
+    team + 'nodes/Lookup.node.js',
+    read('experiments/156/Lookup.node.js')
+      .replace('/opt/team/', team)
+      .replace('/opt/experiments/', resolve('experiments') + '/'),
+  );
+  const { control, worker, fixture } = await local(lab, 'tasks');
+  writeFileSync(team + 'api.mjs', configure(read(team + 'api.mjs')));
+  writeFileSync(team + 'fixture.mjs', inject(read(team + 'fixture.mjs')));
+  copyFileSync('team/write-control.sql', team + 'write-control.sql');
+  const stopFixture = fixture();
+  let stop;
+  let count = 0;
+  async function send(cmd, thread) {
+    const ts = (Date.now() / 1000).toFixed(3) + String(++count).padStart(3, '0');
+    const e = { cmd, thread, ts, id: 'Vector' + count, i: 0 };
+    await control({ events: [e, e] });
+    await until('both acks', async () => (await control()).acks === 2 * count);
+    return ts;
+  }
+  const receipt = async (ts) =>
+    until(
+      'verified ' + count,
+      async () =>
+        (await pool.query('select 1 from inbox where event_ts=$1 and receipt_verified', [ts]))
+          .rowCount === 1,
+    );
+  try {
+    await until('fixture', () =>
+      control().then(
+        () => true,
+        () => false,
+      ),
+    );
+    stop = worker();
+    await until('connected', async () => (await control()).connections > 0, 95000);
+    const {
+      rows: [{ scope }],
+    } = await pool.query('select scope from bot_write_control where singleton');
+    await install(pool, scope, target(fixtureTarget).note);
+    await pool.query("update lab54.binding set style='single',edited='2023-11-14T22:13:21.000Z'");
+    await pool.query(read('experiments/150/lookup.sql'));
+    await pool.query(read('experiments/154/bind.sql'));
+    await pool.query('create table lab156_decision(event_id text, allowed boolean not null)');
+    const root = await send('회의록 근거 A');
+    await receipt(root);
+    assert.equal(await refresh(pool, pages.slice(0, 1)), 'incomplete');
+    const question = await send('그 이유는?', root);
+    await until(
+      'partial collection blocked',
+      async () =>
+        (
+          await pool.query(
+            "select 1 from lab156_decision where event_id='EvVector2' and not allowed",
+          )
+        ).rowCount === 1,
+    );
+    assert.equal((await control()).count, 1);
+    assert.equal((await pool.query('select 1 from lab50.question')).rowCount, 0);
+    assert.equal(await refresh(pool, pages), 'ready');
+    // Advance only the deadline. The normal receiver must reclaim and dispatch the same row.
+    assert.equal(
+      (
+        await pool.query(
+          'update inbox set next_try=now() where event_ts=$1 and attempts=1 and sent is null and sending is null',
+          [question],
+        )
+      ).rowCount,
+      1,
+    );
+    await receipt(question);
+    assert.equal(
+      (await pool.query('select attempts from inbox where event_ts=$1', [question])).rows[0]
+        .attempts,
+      2,
+    );
+    console.log('partial blocked, retry receipt verified');
+    assert.equal(await refresh(pool, withdrawn), 'ready');
+    await send('그 이유는?', root);
+    await until(
+      'withdrawn blocked',
+      async () =>
+        (
+          await pool.query(
+            "select 1 from lab156_decision where event_id='EvVector3' and not allowed",
+          )
+        ).rowCount === 1,
+    );
+    const r = await control({ from: 0 });
+    assert.deepEqual([r.acks, r.count, r.writes, r.taskWrites], [6, 2, 0, 0]);
+    for (const p of r.posts) {
+      assert.equal(p.channel, 'CLABONLY');
+      assert.equal(p.thread_ts, root);
+      assert.match(p.text, /A → 진행.*notion/);
+    }
+    assert.match(r.posts[1].text, /변경 사유 미확인/);
+    assert.deepEqual(
+      (await pool.query('select event_id,allowed from lab156_decision order by event_id,allowed'))
+        .rows,
+      [
+        { event_id: 'EvVector2', allowed: false },
+        { event_id: 'EvVector2', allowed: true },
+        { event_id: 'EvVector3', allowed: false },
+      ],
+    );
+    assert.deepEqual((await pool.query('select event_id,matched from lab50.question')).rows, [
+      { event_id: 'EvVector2', matched: true },
+    ]);
+    assert.equal(
+      (await pool.query('select 1 from proposal union all select 1 from task_requests')).rowCount,
+      0,
+    );
+    console.log('6 acks, 2 replies, 1 match, withdrawn blocked, 0 proposals, 0 writes');
+  } finally {
+    try {
+      if (stop) await stop();
+    } finally {
+      await stopFixture();
+    }
+  }
+});
