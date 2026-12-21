@@ -163,7 +163,13 @@ export async function calendarAction(db, e, member, s = configured()) {
   if (
     !(
       await db.query(
-        "update calendar_requests set state='writing' where scope=$1 and thread=$2 and state='pending' and created>now()-interval '30 minutes' returning thread",
+        `update calendar_requests r set state='writing'
+          where scope=$1 and thread=$2 and state='pending' and created>now()-interval '30 minutes'
+          and not exists (select 1 from calendar_requests other where other.state='writing'
+            and other.snapshot->>'source'=r.snapshot->>'source'
+            and (lower(other.snapshot->>'name')=lower(r.snapshot->>'name')
+              or other.snapshot#>>'{before,page}'=r.snapshot#>>'{before,page}'))
+          returning thread`,
         key,
       )
     ).rowCount

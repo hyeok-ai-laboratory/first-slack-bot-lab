@@ -38,7 +38,9 @@ export function assigned(filter, actor, people) {
 }
 export function select(rows, c, actors, now) {
   const today = localTime(now).slice(0, 10);
-  const [from, to] = windowFor(c.period, now).map((t) => localTime(t).slice(0, 10));
+  const [start, end] = windowFor(c.period, now);
+  const from = localTime(c.period === '이번 주' ? end - 7 * 86400000 : start).slice(0, 10);
+  const to = localTime(end).slice(0, 10);
   return rows
     .filter((r) => {
       if (actors.length && !r.people.some((p) => actors.includes(p))) return false;

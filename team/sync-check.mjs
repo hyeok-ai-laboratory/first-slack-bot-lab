@@ -7,7 +7,8 @@ const uid = (n) => String(n).padStart(32, '0');
 const roots = Array.from({ length: 7 }, (_, i) => uid(i));
 const source = uid(8);
 const common = { archived: false, in_trash: false };
-let row,
+let hidden = false,
+  row,
   writes = 0;
 const people = { U1: { notion: uid(9), groups: ['개발'] } };
 const s = {
@@ -32,7 +33,7 @@ const s = {
         properties: { 이름: { type: 'title' }, 날짜: { type: 'date' }, 사람: { type: 'people' } },
       };
     if (path === 'data_sources/' + source + '/query')
-      return { results: row ? [row] : [], has_more: false };
+      return { results: row && !hidden ? [row] : [], has_more: false };
     assert.equal(path, row ? 'pages/' + uid(7) : 'pages');
     assert.equal(method, row ? 'PATCH' : 'POST');
     writes++;
@@ -87,6 +88,27 @@ assert.equal(writes, 1);
 const c = await ask('c', '노션 일정 내일 11:00 점검 변경해줘');
 assert.match((await act(c)).text, /재조회/);
 assert.equal(writes, 2);
+assert.equal(
+  select(
+    [
+      { kind: '일정', start: '2026-12-21' },
+      { kind: '일정', start: '2026-12-28' },
+    ],
+    teamCommand('이번 주 캘린더'),
+    [],
+    Date.parse('2026-12-23T00:00Z'),
+  ).length,
+  1,
+);
+row = undefined;
+const d = await ask('d', '내 캘린더 내일 12:00 점검 등록해줘');
+hidden = true;
+assert.match(await act(d), /미확인/);
+const f = await ask('f', '내 캘린더 내일 12:00 점검 등록해줘');
+assert.match(await act(f), /미확인/);
+assert.equal(writes, 3);
+hidden = false;
+assert.match((await act({ ...d, intent: 'result' })).text, /재조회/);
 await pool.end();
 console.log(
   'Team calendar passed: six duplicate approvals, stale proposal, identity, group, lost POST and PATCH',
