@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
+  constants,
+  fstatSync,
   readFileSync,
   existsSync,
   statSync,
@@ -12,6 +14,7 @@ import {
 import { devNull } from 'node:os';
 import { resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { inspect } from '../experiments/163/check.mjs';
 import { readSettings } from '../team/target.mjs';
 
 const action = process.argv[2];
@@ -37,6 +40,37 @@ if (!mock) {
   if (!process.env.TOAST_HOME || process.platform !== 'linux')
     throw Error('Set TOAST_HOME on the Linux VM');
 }
+// Pin one private plan throughout deploy. A changed plan requires a fresh invocation.
+function checkCredit(expected) {
+  let fd;
+  try {
+    fd = openSync(
+      resolve(root, 'credit.json'),
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
+    const info = fstatSync(fd);
+    if (info.isFile() && !(info.mode & 0o077)) {
+      const raw = readFileSync(fd, 'utf8');
+      const plan = JSON.parse(raw);
+      const start = Date.parse(plan.start);
+      const now = Date.now();
+      if (
+        (expected === undefined || raw === expected) &&
+        inspect(raw, start) === 'within-input-bounds' &&
+        start <= now &&
+        now < Date.parse(plan.stop)
+      )
+        return raw;
+    }
+  } catch {
+    // Suppress paths and parse errors containing financial input.
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+  throw Error('Deployment credit check failed');
+}
+const credit = action === 'deploy' ? checkCredit() : null;
+
 // Compose still interpolates required fields for stop. Never open real credentials to pause.
 if (mock || pause) env.LAB_PASSWORD = randomBytes(32).toString('hex');
 else {
@@ -108,6 +142,7 @@ async function ready(mock, previous) {
   const end = Date.now() + 720000;
   while (Date.now() < end) {
     await sleep(8000);
+    checkCredit(credit);
     try {
       if (query(health + ' where generation>' + previous) === 't') return;
     } catch {
@@ -148,6 +183,7 @@ else {
       readFileSync(resolve(root, 'verified-' + head), 'utf8') !== head
     )
       throw Error('Test and pin the exact commit first');
+    checkCredit(credit);
     const current = resolve(root, 'release');
     if (existsSync(current)) {
       run('stop', 'n8n');
@@ -164,12 +200,16 @@ else {
         closeSync(fd);
       }
     }
+    checkCredit(credit);
     run('up', '-d', '--wait', 'db');
     const previous = query('select coalesce(max(generation),0) from socket_health');
     if (!/^\d+$/.test(previous)) throw Error('Restore the existing lab database first');
+    checkCredit(credit);
     try {
       run('up', '-d', '--no-deps', '--force-recreate', 'n8n');
+      checkCredit(credit);
       await ready(false, previous);
+      checkCredit(credit);
       writeFileSync(current, head + '\n', { mode: 0o600 });
       console.log('connected', head);
     } catch (error) {
