@@ -71,6 +71,7 @@ async function collect(db, scheduled = false) {
     );
   await db.query(
     `update note_sync set checked=now(),outcome=$2,
+    comparable_from=case when $2='ready' then coalesce(comparable_from,newest) end,
     scheduled_at=case when $3 then now() else scheduled_at end,
     scheduled_result=case when $3 then $2 else scheduled_result end where scope=$1`,
     [key, outcome, scheduled],
@@ -93,6 +94,38 @@ export async function scheduledCollection() {
   } finally {
     db.release(true);
   }
+}
+
+function citation(s) {
+  return '확정 회의록 “' + s.quote + '” · https://www.notion.so/' + cfg.note.replaceAll('-', '');
+}
+
+async function answer(db, intent, s) {
+  const source = citation(s) + ' · ' + s.noteTime;
+  if (intent === 'why') return source + '\n변경 사유 미확인 · 결정 내용만 확인했습니다.';
+  // Never skip over a different task or a gap to find a more convenient match.
+  const {
+    rows: [previous],
+  } = await db.query(
+    `select h.edited,h.decision,h.conflicted from note_history h join note_sync n using(scope)
+     where h.scope=$1 and n.outcome='ready' and n.newest=$2
+       and h.edited>=n.comparable_from and h.edited<n.newest
+     order by h.edited desc limit 1`,
+    [cfg.scope, s.noteTime],
+  );
+  const before = ['대기', '진행', '완료'].find(
+    (status) => previous?.decision === s.name + ' → ' + status,
+  );
+  if (!before || previous.conflicted) return source + '\n직전 확정 결정 미확인';
+  const difference = before === s.after ? '결정 동일' : before + ' → ' + s.after;
+  return (
+    source +
+    '\n직전 수집 버전과 비교 · ' +
+    difference +
+    ' (이전 ' +
+    previous.edited.toISOString() +
+    ')'
+  );
 }
 
 async function decide(db, e) {
@@ -147,8 +180,6 @@ async function decide(db, e) {
     );
   }
   const old = p?.snapshot ?? s;
-  const evidence =
-    '확정 회의록 “' + old.quote + '” · https://www.notion.so/' + cfg.note.replaceAll('-', '');
   if (p?.state === 'writing' || p?.state === 'applied') {
     if (
       s?.name === old.name &&
@@ -157,7 +188,8 @@ async function decide(db, e) {
       s.noteTime === old.noteTime
     ) {
       await state('applied');
-      if (e.intent === 'why') return scoped(evidence, s);
+      if (e.intent === 'why' || e.intent === 'history')
+        return scoped(await answer(db, e.intent, s), s);
       return scoped('재조회 확인 · ' + old.name + ' 상태 ' + old.after, s);
     }
     return uncertain;
@@ -166,7 +198,8 @@ async function decide(db, e) {
     await state('stale');
     return '원문 또는 업무 변경, 확정 철회 또는 유효기간 만료로 중단했습니다.';
   }
-  if (e.intent === 'why') return scoped(evidence, s);
+  if (e.intent === 'why' || e.intent === 'history') return scoped(await answer(db, e.intent, s), s);
+  const evidence = citation(s);
   if (old.before === old.after)
     return scoped(old.name + ' · 변경 없음 (' + old.before + ')\n' + evidence, s);
   if (e.intent === 'preview')
@@ -289,6 +322,8 @@ async function stillCurrent(db, e) {
     [e.scope, e.thread, e.actor],
   );
   if (!p) return false;
+  // An intervening failed collection can break continuity even for an applied proposal.
+  if (e.intent === 'history' && e.reply !== (await answer(db, e.intent, s))) return false;
   if (p.state === 'applied') {
     if (
       s.name !== p.snapshot.name ||

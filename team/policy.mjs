@@ -41,6 +41,7 @@ export function parse(body, cfg) {
           ['보류', 'hold'],
           ['수정 요청', 'edit'],
           ['그 이유는?', 'why'],
+          ['변경 이력', 'history'],
           ['결과', 'result'],
         ],
   ).get(cmd);
