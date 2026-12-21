@@ -18,7 +18,8 @@ const idle = process.argv[2] === 'idle';
 const known = idle || prefixed || reboot || alerts || process.argv[2] === 'known';
 const late = known || process.argv[2] === 'claimed';
 const runtime = late || process.argv[2] === 'runtime';
-const batch = process.argv[2] === 'batch';
+const six = process.argv[2] === 'six';
+const batch = six || process.argv[2] === 'batch';
 const notice = process.argv[2] === 'notice';
 const proposal = notice || process.argv[2] === 'proposal';
 assert(process.argv.length === 2 || ((runtime || batch || proposal) && process.argv.length === 3));
@@ -35,8 +36,17 @@ await isolated(async (lab) => {
       .replace('/opt/experiments/', resolve('experiments') + '/'),
   );
   const { control, worker, fixture } = await local(lab, 'tasks');
-  writeFileSync(team + 'api.mjs', configure(read(team + 'api.mjs')));
-  let server = inject(read(team + 'fixture.mjs'));
+  const api = read(team + 'api.mjs');
+  let server = read(team + 'fixture.mjs');
+  if (six) {
+    assert.match(api, /const mock = true;/);
+    assert.match(api, /http:\/\/127\.0\.0\.1:\d+\//);
+    assert.match(server, /server.listen\(\d+,'127\.0\.0\.1'\)/);
+    writeFileSync(team + 'api.mjs', "process.env.LAB_WRITE_CONTROL='1';\n" + api);
+  } else {
+    writeFileSync(team + 'api.mjs', configure(api));
+    server = inject(server);
+  }
   if (late) server = (await import('../172/install.mjs')).inject(server);
   if (proposal) {
     const stamp = "ts: '1700000001.000001'";
@@ -120,6 +130,7 @@ await isolated(async (lab) => {
         ? await import('../178/check.mjs')
         : await import('../165/check.mjs');
       await check({
+        six,
         home,
         pool,
         control,
