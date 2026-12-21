@@ -1,5 +1,5 @@
 import { isDeepStrictEqual as same } from 'node:util';
-import { cfg, notionRequest, member } from './api.mjs';
+import { cfg, notionRequest, writePage } from './api.mjs';
 import { id, matches } from './target.mjs';
 const uncertain = '반영 여부 미확인 · 중복 쓰기를 중단했습니다. 같은 스레드에서 결과를 요청하세요.';
 const help =
@@ -149,22 +149,17 @@ export async function taskAction(db, e) {
       [c.name, before?.id],
     );
     if (active.rowCount) return uncertain;
-    if (!(await member(e.actor))) return '권한 미확인';
     const properties = {
       상태: { rich_text: rich(c.status) },
       요청키: { rich_text: rich(p.request_key) },
     };
-    await state('writing');
-    try {
-      if (create)
-        await notionRequest('pages', {
+    const body = create
+      ? {
           parent: { type: 'data_source_id', data_source_id: cfg.source },
           properties: { ...properties, 이름: { title: rich(c.name) } },
-        });
-      else await notionRequest('pages/' + before.id, { properties }, 'PATCH');
-    } catch {
-      /* Even a lost POST response must be reconciled without replay. */
-    }
+        }
+      : { properties };
+    if (!(await writePage(e.actor, create ? null : before.id, body, state))) return false;
     try {
       rows = await read(c.name);
       return await reconcile();
