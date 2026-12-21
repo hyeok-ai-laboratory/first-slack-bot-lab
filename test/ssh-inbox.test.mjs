@@ -10,6 +10,18 @@ const add = `insert into public.inbox(id,intent,event_ts) values ($1,'approve',e
 const change = 'select lab32.change($1,$2)::int as rev';
 const read = 'select id,reply is not null as stopped from public.inbox order by id';
 
+async function waitForBlock(pool, holder, admin) {
+  for (let i = 0; i < 100; i++) {
+    const { rows } = await pool.query('select $1=any(pg_blocking_pids($2)) as blocked', [
+      holder.processID,
+      admin.processID,
+    ]);
+    if (rows[0].blocked) return;
+    await delay(10);
+  }
+  assert.fail('expected a lock wait');
+}
+
 function scenario(name, run) {
   test(name, { skip: !available }, () =>
     controlled(async ({ pool }) => {
@@ -77,15 +89,7 @@ scenario(
         await actor.query(sql, index ? ['pending'] : []);
         const pending = admin.query(change, [2 + index * 2, true]);
         try {
-          for (let i = 0; i < 100; i++) {
-            const { rows } = await pool.query('select $1=any(pg_blocking_pids($2)) as blocked', [
-              actor.processID,
-              admin.processID,
-            ]);
-            if (rows[0].blocked) break;
-            assert.ok(i < 99, 'expected a lock wait');
-            await delay(10);
-          }
+          await waitForBlock(pool, actor, admin);
         } finally {
           await actor.query('commit');
           assert.equal((await pending).rows[0].rev, 3 + index * 2);
@@ -97,5 +101,38 @@ scenario(
       actor.release(true);
       admin.release(true);
     }
+  },
+);
+
+scenario(
+  '재개가 잠금을 기다리는 동안 생성된 승인은 나중에 도착해도 실행하지 않는다',
+  async (pool) => {
+    await pool.query(ddl);
+    const holder = await pool.connect();
+    const admin = await pool.connect();
+    let ts;
+    try {
+      await holder.query('begin');
+      await holder.query(add, ['during-pause']);
+      await admin.query("set role operator32;set statement_timeout='5s'");
+      const resume = admin.query(change, [1, false]);
+      try {
+        await waitForBlock(pool, holder, admin);
+        ts = (await pool.query('select extract(epoch from clock_timestamp())::text as ts')).rows[0]
+          .ts;
+      } finally {
+        await holder.query('commit');
+        assert.equal((await resume).rows[0].rev, 2);
+      }
+    } finally {
+      holder.release(true);
+      admin.release(true);
+    }
+    const delayed = await pool.query(
+      "insert into public.inbox(id,intent,event_ts) values ('late','approve',$1) returning reply",
+      [ts],
+    );
+    assert.match(delayed.rows[0].reply, /승인 중지/);
+    assert.equal((await pool.query(add, ['after'])).rows[0].reply, null);
   },
 );

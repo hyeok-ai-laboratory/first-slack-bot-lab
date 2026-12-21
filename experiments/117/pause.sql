@@ -45,9 +45,13 @@ begin
     raise exception 'read committed required' using errcode='25000';
   end if;
   perform pg_advisory_xact_lock(203006);
+  -- UPDATE may evaluate clock_timestamp() before waiting for the row.
+  -- Sample the new boundary only after both the lock and the pending sweep.
+  perform 1 from lab32.control where singleton and revision=expected for update;
+  if not found then return null; end if;
+  perform lab32.stop_pending();
   update lab32.control set revision=revision+1, paused=stop_writes, changed_at=clock_timestamp()
     where singleton and revision=expected returning revision into next_revision;
-  if found then perform lab32.stop_pending(); end if;
   return next_revision;
 end;
 $$;
