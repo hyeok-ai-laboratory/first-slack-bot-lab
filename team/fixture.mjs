@@ -47,6 +47,46 @@ const server = createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ ok: true, ...x }));
   };
+  if (url === '/graphql') {
+    const v = body.variables;
+    if (
+      req.method !== 'POST' ||
+      !body.query?.startsWith('query Progress(') ||
+      v?.repo !== 'RepoLab' ||
+      v.issueNumber !== 7 ||
+      v.prNumber !== 9 ||
+      v.item !== 'ItemLab' ||
+      fault === 'denied'
+    ) {
+      res.writeHead(403);
+      return res.end();
+    }
+    const repository = { id: 'RepoLab' };
+    const issue = { id: 'IssueLab', number: 7, repository, state: 'OPEN', stateReason: null };
+    const pr = {
+      id: 'PullLab',
+      number: 9,
+      repository,
+      state: 'MERGED',
+      closingIssuesReferences: {
+        totalCount: 1,
+        pageInfo: { hasNextPage: false },
+        nodes: [{ id: issue.id }],
+      },
+    };
+    const item = {
+      id: 'ItemLab',
+      project: { id: 'BoardLab' },
+      isArchived: false,
+      content: { id: issue.id },
+      status: { optionId: 'opt2' },
+    };
+    const result = { data: { repo: { ...repository, issue, pr }, item } };
+    if (fault === 'partial') result.errors = [{ message: 'fixture' }];
+    if (fault === 'foreign') item.project.id = 'Other';
+    if (fault === 'changed') pr.state = 'OPEN';
+    return send(result);
+  }
   if (url === '/auth.test') return send({ team_id: team, user_id: bot });
   if (url === '/apps.connections.open') return send({ url: 'ws://fixture:8080' });
   if (url === '/conversations.info')

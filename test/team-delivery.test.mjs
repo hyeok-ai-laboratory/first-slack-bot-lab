@@ -19,6 +19,7 @@ test(
     const cfg = target(fixtureTarget);
     const { channel } = fixtures();
     const posts = [];
+    let denied = false;
     let decision = '진행',
       noteTime = '2030-01-01T00:00:00.000Z',
       drop = false,
@@ -46,6 +47,40 @@ test(
         parent,
       };
       switch (endpoint.pathname) {
+        case '/graphql':
+          if (denied) return new Response('', { status: 403 });
+          return ok({
+            data: {
+              repo: {
+                id: 'RepoLab',
+                issue: {
+                  id: 'IssueLab',
+                  number: 7,
+                  state: 'OPEN',
+                  stateReason: null,
+                  repository: { id: 'RepoLab' },
+                },
+                pr: {
+                  id: 'PullLab',
+                  number: 9,
+                  state: 'MERGED',
+                  repository: { id: 'RepoLab' },
+                  closingIssuesReferences: {
+                    totalCount: 1,
+                    pageInfo: { hasNextPage: false },
+                    nodes: [{ id: 'IssueLab' }],
+                  },
+                },
+              },
+              item: {
+                id: 'ItemLab',
+                isArchived: false,
+                project: { id: 'BoardLab' },
+                content: { id: 'IssueLab' },
+                status: { optionId: 'opt2' },
+              },
+            },
+          });
         case '/auth.test':
           return ok({ team_id: channel.context_team_id, user_id: 'ULABBOT' });
         case '/conversations.info':
@@ -339,6 +374,28 @@ test(
               assert.equal(posts.length, count + 3);
             },
           );
+          await t.test('진행 상황 회신의 대기 만료, 권한 철회와 복구 후 재전송 차단', async () => {
+            const count = posts.length;
+            await event('EvExpiredProgress', 'pg1', 'progress');
+            await pool.query(
+              "update inbox set received=now()-interval '5 minutes' where id='EvExpiredProgress'",
+            );
+            assert.equal(await respond('EvExpiredProgress'), false);
+            await event('EvAccess', 'pg2', 'progress');
+            denied = true;
+            assert.equal(await respond('EvAccess'), false);
+            assert.equal(posts.length, count);
+            await event('EvUnknown', 'pg3', 'progress');
+            assert(await respond('EvUnknown'));
+            assert.match(posts.at(-1), /^개발 진행 상황 미확인/);
+            assert.doesNotMatch(posts.at(-1), /OPEN|MERGED|Projects/);
+            denied = false;
+            assert.equal(await respond('EvAccess'), false);
+            await event('EvNew', 'pg4', 'progress');
+            assert(await respond('EvNew'));
+            assert.match(posts.at(-1), /Issue #7 OPEN.*PR #9 MERGED/);
+            assert.equal(posts.length, count + 2);
+          });
           assert.equal(writes, 0);
         } finally {
           await api.pool.end();

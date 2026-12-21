@@ -34,6 +34,7 @@ export function parse(body, cfg) {
       ? [
           ['회의록 반영해줘', 'preview'],
           ['회의록 수집', 'collect'],
+          ['개발 진행 상황', 'progress'],
         ]
       : [
           ['승인', 'approve'],

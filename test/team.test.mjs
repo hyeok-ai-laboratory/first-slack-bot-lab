@@ -156,3 +156,10 @@ test('결정 변경 이력은 제안 스레드의 정확한 멘션만 받는다'
   assert(!parse({ ...root, event: { ...root.event, text } }, cfg));
   assert.equal(parse({ ...reply, event: { ...reply.event, text } }, cfg)?.intent, 'history');
 });
+
+test('개발 진행 상황은 최상위 멘션만 허용하고 조회 대상을 입력받지 않는다', () => {
+  const text = '<@ULABBOT> 개발 진행 상황';
+  assert.equal(parse({ ...root, event: { ...root.event, text } }, cfg)?.intent, 'progress');
+  assert(!parse({ ...reply, event: { ...reply.event, text } }, cfg));
+  assert(!parse({ ...root, event: { ...root.event, text: text + ' #99' } }, cfg));
+});
