@@ -196,3 +196,16 @@ from bot_observation;
 이전 버전의 업무명이 다르거나 읽기 실패, 중단, 충돌 또는 철회를 확인하면 이전 구간을 인용하지 않는다. 업그레이드 전 기록도 비교에서 제외한다. 승인 후 대기 중인 답변도 발송 전에 다시 검사한다.
 
 로컬 검증은 PostgreSQL과 Node.js 24 환경에서 `node --test test/team.test.mjs test/team-delivery.test.mjs`로 실행한다. n8n 2.50.16을 PATH에 둔 뒤 임시 사본에서 이 브랜치와 main d7fe92e를 `git merge-tree --write-tree`로 결합한 트리를 추출하고 `npm ci --ignore-scripts`, `node experiments/88/smoke.mjs`를 실행한다. 가상 멘션 11건을 각각 두 번 전달해 스레드 회신 11건과 승인 쓰기 1건을 확인한다.
+
+### 수신과 수집이 함께 정상인 시간
+
+단일 수신기 전용 DB에서 관리자가 현재 설정의 범위 키를 매개변수로 바인딩해 조회한다. 범위 키와 원본 행은 공유하지 않는다.
+
+```sql
+select receiver, outcome, timely, run_samples, overlap_seconds, sampled_24h
+from joint_observation where scope = $1;
+```
+
+행이 없으면 미확인이다. 수신기가 정상인 구간과 매분 확정 회의록 수집에 성공한 구간이 86,400초 이상 겹쳐야 한다. 마지막 수집이 90초를 넘겼거나 아직 읽는 중이면 통과하지 않는다. 수동 조회는 표본을 늘리지 않는다. 실패가 확인되면 연속 표본은 다음 정상 예약부터 다시 센다. 변경 전 DB의 수집 시작 시각은 추정하지 않는다.
+
+이 값은 실제 발송, 승인, 재조회와 비용 확인을 대신하지 않는다. 로컬에서는 `node --test test/receiver-monitor.test.mjs test/legacy-inbox.test.mjs`를 실행한다. 변경 이력 검증과 같은 임시 결합 사본에서 `node experiments/92/smoke.mjs`로 예약 두 번과 그 사이의 가상 수동 장애 및 복구를 확인한다.
