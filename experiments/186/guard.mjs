@@ -10,17 +10,26 @@ export function guard(home, readTeam, readPin, clock = Date.now) {
   const runtime = receiver(home, clock);
   const expected = readPin();
   let failed = false;
-  function current(plan) {
-    try {
-      if (failed || !plan || expected !== readPin()) return false;
+  function clear() {
+    for (const path of [file, join(home, 'idle-stop')]) {
       try {
-        lstatSync(file);
+        lstatSync(path);
         return false;
       } catch (err) {
         if (err.code !== 'ENOENT') return false;
       }
-      bound({ readTeam, readPin, runtime: () => plan })();
-      return expected === readPin();
+    }
+    return true;
+  }
+  function current(plan) {
+    try {
+      if (failed || !plan || !clear()) return false;
+      const readExpected = () => {
+        if (expected !== readPin()) throw Error('Target changed');
+        return expected;
+      };
+      const team = bound({ readTeam, readPin: readExpected, runtime: () => plan })();
+      return team === readTeam() && clear();
     } catch {
       return false;
     }

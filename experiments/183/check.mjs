@@ -5,12 +5,13 @@ import { plan } from '../170/check.mjs';
 import { watch } from './watch.mjs';
 import { until } from '../74/events.mjs';
 
-export async function check({ home, pool, control, begin, end }) {
+export async function check({ home, pool, control, begin, end, targetLab }) {
   const file = home + '/credit.json';
   const state = () => JSON.parse(readFileSync(home + '/runtime-state.json', 'utf8'));
   const change = (d) => {
     writeFileSync(file + '.tmp', JSON.stringify(d));
     renameSync(file + '.tmp', file);
+    targetLab?.prepare(d);
   };
   const original = plan(Date.now());
   change(original);
@@ -25,7 +26,8 @@ export async function check({ home, pool, control, begin, end }) {
     return [r.connected, r.acks, r.count, r.writes, r.taskWrites];
   };
   const count = async () => (await control()).connections;
-  let n = 0;
+  let n = 0,
+    extra = 0;
   async function ask(cmd, pattern, thread) {
     const ts = (Date.now() / 1000).toFixed(3) + String(++n).padStart(3, '0');
     const e = { cmd, thread, ts, id: 'Idle' + n, i: 0 };
@@ -41,7 +43,7 @@ export async function check({ home, pool, control, begin, end }) {
         ).rowCount === 1,
     );
     const r = await control({ from: n - 1 });
-    assert.equal(r.acks, n * 2);
+    assert.equal(r.acks, n * 2 + extra);
     assert.equal(r.posts.length, 1);
     assert.equal(r.posts[0].thread_ts, thread ?? ts);
     assert.match(r.posts[0].text, pattern);
@@ -53,6 +55,7 @@ export async function check({ home, pool, control, begin, end }) {
   assert(old);
   const connections = await count();
   const idle = watch(home, old, {
+    current: targetLab?.current,
     stop: async () => {
       const [code, signal] = await end();
       return code === 0 || signal === 'SIGTERM';
@@ -61,22 +64,28 @@ export async function check({ home, pool, control, begin, end }) {
       (await pool.query('select switch_approvals(2,true) as s')).rows[0].s === 'paused 3',
   });
   assert.equal(idle.poll(), undefined);
-  const waiting = idle.wait();
-  unlinkSync(file);
-  assert.equal(await waiting, true);
+  if (targetLab) {
+    extra = await targetLab.change(thread);
+    assert.equal(await idle.poll(), true);
+  } else {
+    const waiting = idle.wait();
+    unlinkSync(file);
+    assert.equal(await waiting, true);
+  }
   assert.equal(state().plan, null);
   assert(state().blocked > 0);
   await until('disconnected', async () => (await control()).connected === 0);
-  assert.deepEqual(await snapshot(), [0, 2, 1, 0, 0]);
+  assert.deepEqual(await snapshot(), [0, 2 + extra, 1, 0, 0]);
   assert.equal(
     (await pool.query('select 1 from bot_write_control where paused and revision=3')).rowCount,
     1,
   );
-  console.log('idle loss: worker exited, 0 sockets, no new events, 0 writes, paused 3');
+  targetLab?.restore();
+  console.log('worker exited, 0 sockets, 0 writes, paused 3, acks', 2 + extra);
   change(original);
   assert.equal(await begin(), false);
   assert.equal(await count(), connections);
-  assert.deepEqual(await snapshot(), [0, 2, 1, 0, 0]);
+  assert.deepEqual(await snapshot(), [0, 2 + extra, 1, 0, 0]);
   await delay(25);
   change(plan(Date.now()));
   assert.equal(await begin(), true);
@@ -87,7 +96,10 @@ export async function check({ home, pool, control, begin, end }) {
   );
   await ask('승인', /승인 중지/, thread);
   await ask('회의록 근거 A', /A/);
-  assert.deepEqual(await snapshot(), [1, 6, 3, 0, 0]);
+  assert.deepEqual(await snapshot(), [1, 6 + extra, 3, 0, 0]);
   assert.equal(await count(), connections + 1);
-  console.log('old plan denied, new plan read only: 1 socket, 6 acks, 3 replies, 0 writes');
+  console.log(
+    'old plan denied, new plan read only: 1 socket, 3 replies, 0 writes, acks',
+    6 + extra,
+  );
 }

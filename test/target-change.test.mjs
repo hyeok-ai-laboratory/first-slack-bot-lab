@@ -9,7 +9,7 @@ import { pin } from '../experiments/181/binding.mjs';
 import { guard } from '../experiments/186/guard.mjs';
 import { watch } from '../experiments/183/watch.mjs';
 
-for (const key of ['team', 'pin', 'idle'])
+for (const key of ['team', 'pin', 'idle', 'stopping'])
   test('비용이 유지돼도 실행 중 대상 변경을 차단한다 ' + key, async (t) => {
     const d = mkdtempSync(join(tmpdir(), 'change-'));
     t.after(() => rmSync(d, { recursive: true, force: true }));
@@ -51,7 +51,12 @@ for (const key of ['team', 'pin', 'idle'])
     assert.equal(observer.poll(), undefined);
     if (key === 'pin') token += ' ';
     else target = 'fixture-B';
-    if (key !== 'idle') {
+    if (key === 'stopping') {
+      const done = observer.poll();
+      target = 'fixture-A';
+      assert.equal(worker.check(undefined, old), null);
+      assert.equal(await done, true);
+    } else if (key !== 'idle') {
       assert.equal(worker.check(undefined, old), null);
       token = original;
       target = 'fixture-A';
