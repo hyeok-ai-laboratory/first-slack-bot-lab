@@ -22,9 +22,7 @@
       "type": "CUSTOM.team",
       "typeVersion": 1,
       "position": [360, 0],
-      "parameters": {
-        "step": "review"
-      }
+      "parameters": { "step": "review" }
     },
     {
       "id": "reply",
@@ -32,9 +30,7 @@
       "type": "CUSTOM.team",
       "typeVersion": 1,
       "position": [760, 0],
-      "parameters": {
-        "step": "reply"
-      }
+      "parameters": { "step": "reply" }
     },
     {
       "id": "guide",
@@ -54,16 +50,7 @@
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
       "position": [0, 420],
-      "parameters": {
-        "rule": {
-          "interval": [
-            {
-              "field": "minutes",
-              "minutesInterval": 1
-            }
-          ]
-        }
-      }
+      "parameters": { "rule": { "interval": [{ "field": "minutes", "minutesInterval": 1 }] } }
     },
     {
       "id": "sample",
@@ -71,9 +58,7 @@
       "type": "CUSTOM.team",
       "typeVersion": 1,
       "position": [360, 420],
-      "parameters": {
-        "step": "observe"
-      }
+      "parameters": { "step": "observe" }
     },
     {
       "id": "monitor-guide",
@@ -86,6 +71,22 @@
         "height": 145,
         "content": "### 매분 관찰\n수신 연결과 미확인 건수만 기록합니다. 발송 단계와 분리하며 누락된 분은 채우지 않습니다. DB에서 bot_observation을 조회합니다."
       }
+    },
+    {
+      "id": "notes",
+      "name": "매분 격리 회의록 확인",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 640],
+      "parameters": { "rule": { "interval": [{ "field": "minutes", "minutesInterval": 1 }] } }
+    },
+    {
+      "id": "collect",
+      "name": "확정 결정 이력 저장과 이전 제안 검사",
+      "type": "CUSTOM.team",
+      "typeVersion": 1,
+      "position": [360, 640],
+      "parameters": { "step": "collect" }
     }
   ],
   "connections": {
@@ -101,26 +102,13 @@
       ]
     },
     "멤버 확인 후 예약 처리 또는 업무와 회의록 승인 검증": {
-      "main": [
-        [
-          {
-            "node": "스레드 회신 또는 예약 알림 전송",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
+      "main": [[{ "node": "스레드 회신 또는 예약 알림 전송", "type": "main", "index": 0 }]]
     },
     "매분 수신 상태 점검": {
-      "main": [
-        [
-          {
-            "node": "연결과 미확인 처리 건수만 기록",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
+      "main": [[{ "node": "연결과 미확인 처리 건수만 기록", "type": "main", "index": 0 }]]
+    },
+    "매분 격리 회의록 확인": {
+      "main": [[{ "node": "확정 결정 이력 저장과 이전 제안 검사", "type": "main", "index": 0 }]]
     }
   }
 }

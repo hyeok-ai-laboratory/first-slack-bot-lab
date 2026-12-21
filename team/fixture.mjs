@@ -131,7 +131,7 @@ const server = createServer(async (req, res) => {
   }
   if (url === '/control') {
     if (body.reset) {
-      if (decision !== '진행') {
+      if (!confirmed || decision !== '진행') {
         decision = '진행';
         noteVersion++;
       }
@@ -146,7 +146,10 @@ const server = createServer(async (req, res) => {
       noteVersion++;
     }
     if ('fault' in body) fault = body.fault;
-    if ('confirmed' in body) confirmed = body.confirmed;
+    if ('confirmed' in body && body.confirmed !== confirmed) {
+      confirmed = body.confirmed;
+      noteVersion++;
+    }
     if ('shared' in body) shared = body.shared;
     if (body.drop) drop = true;
     for (const e of body.events ?? []) {

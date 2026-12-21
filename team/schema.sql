@@ -129,3 +129,13 @@ select case
  l.observed as latest, r.samples as clean_samples, r.seconds as clean_seconds,
  n.posts as pending_posts, n.writes as pending_writes
 from bot_now n cross join recent r left join last_record l on true;
+
+create table if not exists note_history (
+ scope text not null, edited timestamptz not null, decision text not null,
+ conflicted boolean not null default false, primary key(scope,edited)
+);
+create table if not exists note_sync (
+ scope text primary key, checked timestamptz not null, outcome text not null,
+ newest timestamptz, withdrawn boolean not null default false,
+ scheduled_at timestamptz, scheduled_result text
+);

@@ -1,4 +1,4 @@
-const { processEvent, respond } = require('/opt/team/approval.mjs');
+const { processEvent, respond, scheduledCollection } = require('/opt/team/approval.mjs');
 const { pool } = require('/opt/team/api.mjs');
 class Team {
   description = {
@@ -16,6 +16,7 @@ class Team {
         name: 'step',
         type: 'options',
         options: [
+          { name: '회의록 수집', value: 'collect' },
           { name: '검토', value: 'review' },
           { name: '연결과 미확인 처리 기록', value: 'observe' },
           { name: '응답', value: 'reply' },
@@ -26,6 +27,7 @@ class Team {
   };
   async execute() {
     const step = this.getNodeParameter('step', 0);
+    if (step === 'collect') return [[{ json: { confirmed: await scheduledCollection() } }]];
     if (step === 'observe') {
       const { rows } = await pool.query('select record_bot_sample() as recorded');
       return [[{ json: rows[0] }]];
