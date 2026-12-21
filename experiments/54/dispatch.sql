@@ -56,6 +56,9 @@ $$;
 revoke execute on function lab54.pending() from public;
 grant execute on function lab54.pending() to workflow;
 
+-- Empty unless the dedicated notice experiment is installed.
+create view lab54.notices as select id from public.inbox where false;
+
 -- The sender claims a row by updating only sending and checks rowCount.
 -- A failed check cancels the UPDATE; never fabricate a delivery receipt.
 create function lab54.guard() returns trigger language plpgsql as $$
@@ -65,7 +68,8 @@ begin
   perform 1 from lab16.sync for share;
   perform 1 from lab50.root where thread=old.thread for share;
   perform 1 from public.proposal where scope=old.scope and thread=old.thread for share;
-  if exists(select from lab54.candidates where id=old.id) then return new; end if;
+  if exists(select from lab54.candidates where id=old.id)
+    or exists(select from lab54.notices where id=old.id) then return new; end if;
   return null;
 end;
 $$;
