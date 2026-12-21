@@ -60,6 +60,7 @@ await isolated(async (lab) => {
     await pool.query(read('experiments/150/lookup.sql'));
     await pool.query(read('experiments/154/bind.sql'));
     await pool.query('create table lab156_decision(event_id text, allowed boolean not null)');
+    await pool.query(read('experiments/158/notice.sql'));
     const root = await send('회의록 근거 A');
     await receipt(root);
     assert.equal(await refresh(pool, pages.slice(0, 1)), 'incomplete');
@@ -129,6 +130,25 @@ await isolated(async (lab) => {
       0,
     );
     console.log('6 acks, 2 replies, 1 match, withdrawn blocked, 0 proposals, 0 writes');
+    const absent = await send('회의록 근거 AA');
+    await receipt(absent);
+    await receipt(await send('그 이유는?', absent));
+    const after = await control({ from: 2 });
+    assert.deepEqual(
+      [after.acks, after.count, after.posts.length, after.writes, after.taskWrites],
+      [10, 4, 2, 0, 0],
+    );
+    for (const p of after.posts) {
+      assert.equal(p.channel, 'CLABONLY');
+      assert.equal(p.thread_ts, absent);
+      assert.equal(p.text, '미확인 — 확정 회의록과 업무 상태를 확인해 주세요.');
+    }
+    assert.equal((await pool.query('select 1 from lab50.question')).rowCount, 1);
+    assert.equal(
+      (await pool.query('select 1 from proposal union all select 1 from task_requests')).rowCount,
+      0,
+    );
+    console.log('unknown: 4 additional acks, 2 fixed notices, 0 additional searches or writes');
   } finally {
     try {
       if (stop) await stop();
