@@ -89,7 +89,7 @@ export function selectMentions(channel, events) {
       typeof envelope.event_id !== 'string' ||
       !/^Ev[A-Za-z0-9]+$/.test(envelope.event_id) ||
       event?.type !== 'app_mention' ||
-      event.user !== 'ULABUSER' ||
+      !['ULABUSER', 'ULAB2', 'ULAB3', 'ULAB4', 'ULAB5', 'ULAB6'].includes(event.user) ||
       event.channel !== destination ||
       event.bot_id !== undefined ||
       event.subtype !== undefined ||

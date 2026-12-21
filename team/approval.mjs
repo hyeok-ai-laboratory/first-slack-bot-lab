@@ -1,0 +1,140 @@
+import { isDeepStrictEqual } from 'node:util';
+import { pool, cfg, member, current, update, slack } from './api.mjs';
+const unknown = '미확인 — 확정 회의록과 업무 상태를 확인해 주세요.';
+const uncertain =
+  '반영 여부 미확인 — 중복 변경을 막기 위해 재시도하지 않았습니다. 같은 스레드에서 봇을 멘션해 결과를 요청하세요.';
+async function decide(db, e) {
+  const key = [cfg.scope, e.thread];
+  const {
+    rows: [p],
+  } = await db.query(
+    "select *, created>now()-interval '30 minutes' as fresh from proposal where scope=$1 and thread=$2",
+    key,
+  );
+  const state = (s) =>
+    db.query('update proposal set state=$3 where scope=$1 and thread=$2', [...key, s]);
+  if (p && p.actor !== e.actor) return '요청자만 처리할 수 있습니다.';
+  if (!p && e.intent !== 'preview') return '이 스레드에는 제안이 없습니다.';
+  if (e.intent === 'reject' && p.state === 'pending') {
+    await state('rejected');
+    return '반려했습니다. 업무 변경 없음.';
+  }
+  if (p && ['rejected', 'stale'].includes(p.state))
+    return '종료된 제안입니다. 새 멘션으로 다시 확인하세요.';
+  const s = await current();
+  if (!p) {
+    if (!s) return unknown;
+    await db.query(
+      'insert into proposal(scope,thread,actor,snapshot,state) values($1,$2,$3,$4,$5)',
+      [...key, e.actor, s, s.before === s.after ? 'unchanged' : 'pending'],
+    );
+  }
+  const old = p?.snapshot ?? s;
+  const evidence =
+    '확정 회의록 “' + old.quote + '” · https://www.notion.so/' + cfg.note.replaceAll('-', '');
+  if (p?.state === 'writing' || p?.state === 'applied') {
+    if (
+      s?.name === old.name &&
+      s.before === old.after &&
+      s.quote === old.quote &&
+      s.noteTime === old.noteTime
+    ) {
+      await state('applied');
+      if (e.intent === 'why') return evidence;
+      return '재조회 확인 · ' + old.name + ' 상태 ' + old.after;
+    }
+    return uncertain;
+  }
+  if (!isDeepStrictEqual(old, s) || p?.fresh === false) {
+    await state('stale');
+    return '원문 또는 업무 변경, 확정 철회 또는 유효기간 만료로 중단했습니다.';
+  }
+  if (e.intent === 'why') return evidence;
+  if (old.before === old.after) return old.name + ' · 변경 없음 (' + old.before + ')\n' + evidence;
+  if (e.intent === 'preview')
+    return (
+      old.name +
+      ' · ' +
+      old.before +
+      ' → ' +
+      old.after +
+      '\n' +
+      evidence +
+      '\n30분 안에 이 스레드에서 봇을 멘션해 승인 또는 반려를 입력하세요.'
+    );
+  if (e.intent !== 'approve') return '승인 대기 중입니다.';
+  const shown = await db.query(
+    "select 1 from inbox where scope=$1 and thread=$2 and actor=$3 and intent='preview' and response_ts<$4 and sent is not null and received<=$5",
+    [...key, e.actor, e.event_ts, e.received],
+  );
+  if (!shown.rowCount) return '제안이 전달된 다음 다시 승인해 주세요.';
+  const active = await db.query("select 1 from proposal where scope=$1 and state='writing'", [
+    cfg.scope,
+  ]);
+  if (active.rowCount) return uncertain;
+  // Commit the intent before any external write. Never replay an ambiguous PATCH.
+  await state('writing');
+  try {
+    await update(old.after);
+  } catch {
+    /* Read back even after a timeout. */
+  }
+  let actual;
+  try {
+    actual = await current();
+  } catch {
+    return uncertain;
+  }
+  if (
+    actual?.name !== old.name ||
+    actual.before !== old.after ||
+    actual.noteTime !== old.noteTime ||
+    actual.quote !== old.quote
+  )
+    return uncertain;
+  await state('applied');
+  return '재조회 확인 · ' + old.name + ' 상태 ' + old.after;
+}
+export async function processEvent(id) {
+  const db = await pool.connect();
+  try {
+    await db.query('select pg_advisory_lock(203006)');
+    const {
+      rows: [e],
+    } = await db.query('select * from inbox where id=$1 and scope=$2 and sent is null', [
+      id,
+      cfg.scope,
+    ]);
+    if (!e) return false;
+    if (!(await member(e.actor))) {
+      await db.query('update inbox set sent=now() where id=$1', [id]);
+      return false;
+    }
+    if (!e.reply) {
+      const reply = await decide(db, e);
+      await db.query('update inbox set reply=$2 where id=$1', [id, reply]);
+    }
+    return true;
+  } finally {
+    db.release(true);
+  }
+}
+export async function respond(id) {
+  const {
+    rows: [e],
+  } = await pool.query('select * from inbox where id=$1 and scope=$2 and sent is null', [
+    id,
+    cfg.scope,
+  ]);
+  if (!e?.reply || !(await member(e.actor))) return;
+  const { ts } = await slack('chat.postMessage', {
+    channel: cfg.channel,
+    thread_ts: e.thread,
+    text: e.reply,
+    mrkdwn: false,
+    unfurl_links: false,
+    unfurl_media: false,
+  });
+  if (!/^\d{10}\.\d{6}$/.test(ts)) throw Error('Slack receipt missing');
+  await pool.query('update inbox set sent=now(), response_ts=$2 where id=$1', [id, ts]);
+}
