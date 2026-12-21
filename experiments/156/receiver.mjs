@@ -10,7 +10,9 @@ import { local } from '../64/local.mjs';
 import { until } from '../74/events.mjs';
 import { configure, inject } from '../142/fixture.mjs';
 
-const runtime = process.argv[2] === 'runtime';
+const known = process.argv[2] === 'known';
+const late = known || process.argv[2] === 'claimed';
+const runtime = late || process.argv[2] === 'runtime';
 const batch = process.argv[2] === 'batch';
 const notice = process.argv[2] === 'notice';
 const proposal = notice || process.argv[2] === 'proposal';
@@ -30,6 +32,7 @@ await isolated(async (lab) => {
   const { control, worker, fixture } = await local(lab, 'tasks');
   writeFileSync(team + 'api.mjs', configure(read(team + 'api.mjs')));
   let server = inject(read(team + 'fixture.mjs'));
+  if (late) server = (await import('../172/install.mjs')).inject(server);
   if (proposal) {
     const stamp = "ts: '1700000001.000001'";
     assert.equal(server.split(stamp).length, 2);
@@ -40,6 +43,7 @@ await isolated(async (lab) => {
   if (runtime) {
     const { install } = await import('../170/install.mjs');
     install(home);
+    if (late) (await import('../172/install.mjs')).install(home, known);
   }
   const stopFixture = fixture();
   let stop;
@@ -78,6 +82,11 @@ await isolated(async (lab) => {
     await pool.query('create table lab156_decision(event_id text, allowed boolean not null)');
     await pool.query(read('experiments/158/notice.sql'));
     if (runtime) {
+      if (late) {
+        const { check } = await import('../172/check.mjs');
+        await check({ known, home, pool, control, send, receipt });
+        return;
+      }
       const { check } = await import('../170/check.mjs');
       await check({ home, pool, control, send, receipt });
       return;
