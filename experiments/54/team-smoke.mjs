@@ -11,6 +11,7 @@ import { reader } from './smoke.mjs';
 const style = process.argv[2] ?? 'legacy';
 assert(['legacy', 'single', 'paired'].includes(style));
 const paired = style === 'paired';
+const lookup = process.argv[3] === 'lookup';
 const pages = paired ? [originalPages[0], agreement] : originalPages;
 const withdrawn = [{ ...pages[0], revision: 3, confirmed: false }, pages[1]];
 const other = 'ffffffffffff4fff8fffffffffffffff';
@@ -85,13 +86,17 @@ try {
         const e = parse(body, { ...api.cfg, app: root.api_app_id });
         assert(e);
         await pool.query(
-          'insert into inbox(id,scope,thread,actor,intent,event_ts) values($1,$2,$3,$4,$5,$6)',
-          [e.id, scope, e.thread, e.actor, e.intent, e.ts],
+          lookup
+            ? 'insert into inbox(id,scope,thread,actor,intent,event_ts,command) values($1,$2,$3,$4,$5,$6,$7)'
+            : 'insert into inbox(id,scope,thread,actor,intent,event_ts) values($1,$2,$3,$4,$5,$6)',
+          [e.id, scope, e.thread, e.actor, e.intent, e.ts, ...(lookup ? [e.command] : [])],
         );
         assert(await processEvent(e.id));
         return e;
       }
-      const proposal = await receive(root);
+      const proposal = await receive(
+        lookup ? { ...root, event: { ...root.event, text: '<@ULABBOT> 회의록 근거 A' } } : root,
+      );
       assert(await respond(proposal.id));
       await pool.query(
         "insert into lab50.root(channel,thread,actor,source,revision,quote) values($1,$2,$3,'A',2,$4)",
@@ -119,6 +124,11 @@ try {
         ],
       );
       if (paired) assert(posts[1].includes(other) && posts[1].includes(otherTime));
+      if (lookup) {
+        const { checkLookup } = await import('../150/check.mjs');
+        await checkLookup({ lab, question, respond, posts, pages, withdrawn, style });
+        return;
+      }
       for (const id of ['EvNow', 'EvOld', 'EvLate']) await question(id);
       const read = await reader(lab);
       const batch = read();
