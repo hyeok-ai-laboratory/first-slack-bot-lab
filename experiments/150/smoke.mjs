@@ -3,7 +3,8 @@ import { rmSync } from 'node:fs';
 import { assemble } from '../126/assemble.mjs';
 
 const mode = process.argv[2];
-if (mode !== undefined && mode !== 'retire') throw Error('Expected optional retire');
+if (mode !== undefined && !['retire', 'bind'].includes(mode))
+  throw Error('Expected optional retire or bind');
 const pack = assemble();
 try {
   const opts = { cwd: pack, stdio: 'inherit' };
@@ -17,6 +18,7 @@ try {
       'experiments',
       'workflows/citation-dispatch.json',
       'workflows/retire-citations.json',
+      'workflows/lookup-search.json',
     ],
     { maxBuffer: 16 * 1024 * 1024 },
   );

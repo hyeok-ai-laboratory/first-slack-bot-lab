@@ -98,6 +98,24 @@ try {
         lookup ? { ...root, event: { ...root.event, text: '<@ULABBOT> 회의록 근거 A' } } : root,
       );
       assert(await respond(proposal.id));
+      async function bindSource() {
+        await install(pool, scope, note);
+        await pool.query(
+          'update lab54.binding set style=$1,other_note=$2,other_edited=$3,other_revision=$4',
+          [
+            style,
+            paired ? other : null,
+            paired ? otherTime : null,
+            paired ? agreement.revision : null,
+          ],
+        );
+      }
+      if (lookup && process.argv[4] === 'bind') {
+        await bindSource();
+        const { verifyBinding } = await import('../154/check.mjs');
+        await verifyBinding({ lab, receive, why, respond, posts, style, pages, vectors });
+        return;
+      }
       await pool.query(
         "insert into lab50.root(channel,thread,actor,source,revision,quote) values($1,$2,$3,'A',2,$4)",
         [channel.id, proposal.thread, proposal.actor, pages[0].decision],
@@ -113,16 +131,7 @@ try {
       assert.equal(await refresh(pool, pages), 'ready');
       assert(await respond('EvControl'));
       assert.equal(posts.length, 2);
-      await install(pool, scope, note);
-      await pool.query(
-        'update lab54.binding set style=$1,other_note=$2,other_edited=$3,other_revision=$4',
-        [
-          style,
-          paired ? other : null,
-          paired ? otherTime : null,
-          paired ? agreement.revision : null,
-        ],
-      );
+      await bindSource();
       if (paired) assert(posts[1].includes(other) && posts[1].includes(otherTime));
       if (lookup) {
         const { checkLookup } = await import('../150/check.mjs');
