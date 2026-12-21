@@ -12,7 +12,9 @@ import { configure, inject } from '../142/fixture.mjs';
 
 const alerts = process.argv[2] === 'alerts';
 const reboot = process.argv[2] === 'reboot';
-const known = reboot || alerts || process.argv[2] === 'known';
+const beforePrefix = process.argv[2] === 'before-prefix';
+const prefixed = beforePrefix || process.argv[2] === 'prefixed';
+const known = prefixed || reboot || alerts || process.argv[2] === 'known';
 const late = known || process.argv[2] === 'claimed';
 const runtime = late || process.argv[2] === 'runtime';
 const batch = process.argv[2] === 'batch';
@@ -47,6 +49,7 @@ await isolated(async (lab) => {
     install(home);
     if (late) (await import('../172/install.mjs')).install(home, known);
   }
+  if (prefixed) (await import('../179/prefix.mjs')).prefix(home);
   const stopFixture = fixture();
   let stop;
   let count = 0;
@@ -83,6 +86,11 @@ await isolated(async (lab) => {
     await pool.query(read('experiments/154/bind.sql'));
     await pool.query('create table lab156_decision(event_id text, allowed boolean not null)');
     await pool.query(read('experiments/158/notice.sql'));
+    if (beforePrefix) {
+      const { baseline } = await import('../179/prefix.mjs');
+      await baseline({ home, control, pool, send, receipt });
+      return;
+    }
     if (batch || reboot) {
       const { check } = reboot
         ? await import('../178/check.mjs')

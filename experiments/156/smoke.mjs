@@ -11,6 +11,14 @@ try {
     maxBuffer: 16 * 1024 * 1024,
   });
   execFileSync('tar', ['-xf', '-'], { cwd: pack, input: files });
+  if (process.argv[2] === 'before-prefix') {
+    const ref = '0a1cb290936b5b89e92abd8ebd360ff51ec3a388';
+    for (const f of ['experiments/170/install.mjs', 'experiments/172/install.mjs'])
+      writeFileSync(
+        join(pack, f),
+        execFileSync('git', ['--no-replace-objects', 'show', ref + ':' + f]),
+      );
+  }
   const workflow = join(pack, 'workflows/team.json');
   writeFileSync(workflow, JSON.stringify(connect(JSON.parse(readFileSync(workflow, 'utf8')))));
   execFileSync('npm', ['ci', '--ignore-scripts', '--offline', '--no-audit', '--no-fund'], opts);

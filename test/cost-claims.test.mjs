@@ -4,7 +4,7 @@ import { cluster, available } from '../experiments/8/cluster.mjs';
 import { adapt, closeClaim, inject } from '../experiments/172/install.mjs';
 
 test('가상 수신기와 발송 위치가 유일하게 확인돼야 장애를 주입한다', () => {
-  const route = 'const route=new URL(url).pathname;';
+  const route = "if (purpose!=='read'&&!enabled())";
   const api = 'const mock = true; // http://127.0.0.1:8080/\n' + route;
   assert.throws(() => adapt(api.replace('true', 'false'), '', false));
   assert.throws(() => adapt(api.replace('127.0.0.1', 'localhost'), '', false));

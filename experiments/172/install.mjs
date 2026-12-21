@@ -10,14 +10,14 @@ function once(source, anchor, patch) {
 export function adapt(api, approval, known) {
   assert.match(api, /const mock = true;/);
   assert.match(api, /http:\/\/127\.0\.0\.1:\d+\//);
-  const route = 'const route=new URL(url).pathname;';
+  const gate = "if (purpose!=='read'&&!enabled())";
   api = once(
     api,
-    route,
-    route +
-      `
+    gate,
+    `const route=new URL(url).pathname;
     if(route==='/chat.postMessage')injectLoss('late-post');
-    if(method==='PATCH'||(method==='POST'&&route==='/pages'))injectLoss('late-write');`,
+    if(method==='PATCH'||(method==='POST'&&route==='/pages'))injectLoss('late-write');
+    ${gate}`,
   );
   if (!known) return { api, approval };
   api =

@@ -15,7 +15,7 @@ export function install(home) {
   assert.match(api, /const mock = true;/);
   assert.match(api, /http:\/\/127\.0\.0\.1:\d+\//);
   const mod = JSON.stringify(pathToFileURL(resolve('experiments/170/gate.mjs')).href);
-  const head = `import {receiver,eventTime} from ${mod};
+  const head = `import {receiver,eventTime,slackPurpose,notionPurpose} from ${mod};
 import {existsSync,renameSync} from 'node:fs';
 export function injectLoss(point){
  const path='lose-'+point;
@@ -32,10 +32,20 @@ function enabled(){
 `;
   api = once(
     api,
+    "async function request(url, token, data, method = 'POST') {",
+    'async function request(url, token, data, method, purpose) {',
+  );
+  const slackVerb = "    get ? 'GET' : 'POST',";
+  api = once(api, slackVerb, slackVerb + '\n    slackPurpose(method),');
+  const notion = '    secret.NOTION_TOKEN,\n    data,\n    method,';
+  api = once(api, notion, notion + '\n    notionPurpose(method,path,cfg?.source),');
+  api = once(api, '    queryFor(link),', "    queryFor(link),\n    'POST','read',");
+  api = once(
+    api,
     '  const response = await fetch(url,',
     `
-  const route=new URL(url).pathname;
-  if ((route==='/chat.postMessage'||method==='PATCH'||(method==='POST'&&route==='/pages'))&&!enabled())
+  if(!['read','post','write'].includes(purpose))throw Error('Unknown purpose');
+  if (purpose!=='read'&&!enabled())
     throw Error('Runtime paused');
   const response = await fetch(url,`,
   );
