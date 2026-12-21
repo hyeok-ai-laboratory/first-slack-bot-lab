@@ -13,6 +13,8 @@ import { plan } from '../170/check.mjs';
 import { pin, stamp } from '../181/binding.mjs';
 import { install } from './install.mjs';
 
+const mode = process.argv[2];
+assert([undefined, 'normal', 'lost'].includes(mode));
 const pack = assemble();
 const file = (name) => join(pack, name);
 const put = (name, body, mode = 0o600) => {
@@ -33,6 +35,16 @@ try {
   for (const name of ['experiments/10/mention.mjs', 'experiments/130/fixture.mjs'])
     put(name, git(process.cwd(), 'show', receiver + ':' + name));
   put('experiments/196/transport.mjs', readFileSync(new URL('./transport.mjs', import.meta.url)));
+  if (mode) {
+    put('experiments/197/events.mjs', readFileSync(new URL('../197/events.mjs', import.meta.url)));
+    appendFileSync(
+      file('experiments/196/transport.mjs'),
+      `
+import {config} from '../130/fixture.mjs';
+import {exercise} from '../197/events.mjs';
+exercise({config,ids,rows,log,mode:process.env.LAB_MODE,file:process.env.LAB_INPUT});`,
+    );
+  }
   const fixture = await import(pathToFileURL(file('experiments/130/fixture.mjs')));
   const team = fixture.raw(fixture.config);
   const bind = '.local/launch/',
@@ -84,6 +96,8 @@ try {
       LAB_MOCK: '0',
       LAB_PASSWORD: config.password,
       LAB_TRACE: file('trace'),
+      LAB_MODE: mode,
+      LAB_INPUT: file('message'),
       N8N_USER_FOLDER: home,
       N8N_COMMUNITY_PACKAGES_ENABLED: 'false',
       N8N_PUBLIC_API_DISABLED: 'true',
@@ -95,7 +109,7 @@ try {
       NODE_OPTIONS: '--import=' + file('experiments/196/transport.mjs'),
       LAUNCH_EXPECTED: stamp(token),
     };
-    const opts = { env, cwd: pack, timeout: 120000 };
+    const opts = { env, cwd: pack, timeout: 300000 };
     // Compare requests from the same candidate before and after installing the runtime check.
     put('team/before.mjs', before.replace('/run/secrets/team', file(bind + 'team.env')));
     for (const [module, allowed] of [
@@ -161,6 +175,10 @@ try {
         'enabled 2',
       );
       console.log('worker: connected, approvals enabled');
+      if (mode) {
+        const { check } = await import('../197/check.mjs');
+        await check({ pool, file: env.LAB_INPUT, config: fixture.config, count, mode });
+      }
       chmodSync(file(bind + 'team.env'), 0o600);
       appendFileSync(file(bind + 'team.env'), '\n');
       await until('exit', () => exited, 30000);
@@ -169,13 +187,16 @@ try {
       assert.deepEqual(rows, [{ paused: true, revision: 3 }]);
       assert.equal(count('close'), 1);
       assert.equal(count('write'), 0);
+      assert.equal(count('post-attempt'), mode ? 4 : 0);
+      assert.equal(count('post'), mode ? 4 : 0);
+      assert.equal(count('patch'), mode ? 1 : 0);
       assert.equal(JSON.parse(read(state + 'runtime-state.json')).plan, null);
       put(bind + 'team.env', team);
       const before = count('read');
       assert.equal(host(), 1);
       assert.equal(count('read'), before);
       assert.equal(count('docker'), 1);
-      console.log('stop: 1 close, 0 writes, paused 3, old plan rejected before reads');
+      console.log('stop: 1 close, 0 additional changes, paused 3, old plan rejected before reads');
     } finally {
       if (!exited) {
         try {
