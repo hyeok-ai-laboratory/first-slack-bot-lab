@@ -52,6 +52,17 @@ export function parse(body, cfg) {
   if (intent) return { id: body.event_id, actor: e.user, thread, intent, ts: e.ts };
   if (cmd.startsWith('회의록 장애 알림')) return;
   if (thread === e.ts) {
+    const lookup = /^회의록 근거 +([가-힣A-Za-z0-9_-][가-힣A-Za-z0-9 _-]{0,59})$/.exec(cmd);
+    if (lookup)
+      return {
+        id: body.event_id,
+        actor: e.user,
+        thread,
+        intent: 'evidence',
+        ts: e.ts,
+        command: { name: lookup[1] },
+      };
+    if (cmd.startsWith('회의록 근거')) return;
     const task = taskCommand(cmd);
     if (task)
       return { id: body.event_id, actor: e.user, thread, intent: 'task', ts: e.ts, command: task };

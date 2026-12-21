@@ -164,8 +164,12 @@ function citation(s) {
     : primary;
 }
 
+function datedCitation(s) {
+  return cfg.checkNote ? citation(s) : citation(s) + ' · ' + s.noteTime;
+}
+
 async function answer(db, intent, s) {
-  const source = cfg.checkNote ? citation(s) : citation(s) + ' · ' + s.noteTime;
+  const source = datedCitation(s);
   if (intent === 'why') return source + '\n변경 사유 미확인 · 결정 내용만 확인했습니다.';
   // Never skip over a different task or a gap to find a more convenient match.
   const {
@@ -192,6 +196,32 @@ async function answer(db, intent, s) {
   );
 }
 
+// Read-only questions never create proposals. Follow-ups must refer to a delivered answer.
+async function readEvidence(db, e) {
+  if (e.intent === 'evidence') {
+    const current = await collect(db);
+    if (!current || current.name !== e.command?.name) return;
+    return scoped(datedCitation(current), { lookup: e.id, evidence: current });
+  }
+  if (e.intent !== 'why' && e.intent !== 'history') return;
+  const { rows } = await db.query(
+    `select id,command,reply_snapshot from inbox where scope=$1 and thread=$2 and actor=$3
+       and event_ts=thread and intent='evidence' and receipt_verified and sent is not null
+       and response_ts<$4 and suppressed_at is null and not legacy_hold limit 2`,
+    [e.scope, e.thread, e.actor, e.event_ts],
+  );
+  if (rows.length !== 1 || rows[0].reply_snapshot?.lookup !== rows[0].id) return;
+  const root = rows[0];
+  const current = await collect(db);
+  if (
+    !current ||
+    current.name !== root.command?.name ||
+    !isDeepStrictEqual(current, root.reply_snapshot.evidence)
+  )
+    return;
+  return scoped(await answer(db, e.intent, current), root.reply_snapshot);
+}
+
 async function readProgress(db) {
   const evidence = await collect(db);
   if (!evidence) return;
@@ -211,6 +241,7 @@ function matchesApplied(s, old) {
   );
 }
 async function decide(db, e) {
+  if (e.intent === 'evidence') return (await readEvidence(db, e)) ?? unknown;
   if (e.intent === 'collect')
     return (await collect(db)) ? '요청 시점에 확정 회의록 수집 완료. 업무 변경 없음.' : unknown;
 
@@ -224,6 +255,8 @@ async function decide(db, e) {
   const state = (s) =>
     db.query('update proposal set state=$3 where scope=$1 and thread=$2', [...key, s]);
   if (p && p.actor !== e.actor) return '요청자만 처리할 수 있습니다.';
+  if (!p && (e.intent === 'why' || e.intent === 'history'))
+    return (await readEvidence(db, e)) ?? unknown;
   if (!p && e.intent !== 'preview') return '이 스레드에는 제안이 없습니다.';
   if (e.intent === 'reject' && p.state === 'pending') {
     await state('rejected');
@@ -458,8 +491,8 @@ export async function processEvent(id) {
 
 async function stillCurrent(db, e) {
   const s = e.reply_snapshot;
-  if (e.intent === 'progress') {
-    const fresh = await readProgress(db);
+  if (e.intent === 'progress' || e.intent === 'evidence' || s.lookup) {
+    const fresh = e.intent === 'progress' ? await readProgress(db) : await readEvidence(db, e);
     return (
       fresh?.text === e.reply && isDeepStrictEqual(s, fresh.snapshot) && (await member(e.actor))
     );
@@ -496,6 +529,7 @@ export async function respond(id) {
     if (notices.has(e.intent) && !(await noticeCurrent(db, e))) return suppress(db, e);
     const notification = e.intent === 'notify';
     if (notification && !(await validAlert(db, e, channelOnly))) return suppress(db, e);
+    if (e.intent === 'evidence' && !e.reply_snapshot && e.reply !== unknown) return suppress(db, e);
     if (e.intent === 'progress' && !e.reply_snapshot && e.reply !== progressUnknown)
       return suppress(db, e);
     if (e.reply_snapshot && !(await stillCurrent(db, e))) return suppress(db, e);
