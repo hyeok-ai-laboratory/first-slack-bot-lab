@@ -14,7 +14,8 @@ const alerts = process.argv[2] === 'alerts';
 const reboot = process.argv[2] === 'reboot';
 const beforePrefix = process.argv[2] === 'before-prefix';
 const prefixed = beforePrefix || process.argv[2] === 'prefixed';
-const known = prefixed || reboot || alerts || process.argv[2] === 'known';
+const idle = process.argv[2] === 'idle';
+const known = idle || prefixed || reboot || alerts || process.argv[2] === 'known';
 const late = known || process.argv[2] === 'claimed';
 const runtime = late || process.argv[2] === 'runtime';
 const batch = process.argv[2] === 'batch';
@@ -75,6 +76,29 @@ await isolated(async (lab) => {
         () => false,
       ),
     );
+    if (idle) {
+      const { startIfCurrent } = await import('../183/watch.mjs');
+      const { check } = await import('../183/check.mjs');
+      await check({
+        home,
+        pool,
+        control,
+        begin: async () => {
+          assert(!stop);
+          const before = (await control()).connections;
+          stop = startIfCurrent(home, worker);
+          if (!stop) return false;
+          await until('idle connection', async () => (await control()).connections > before, 95000);
+          return true;
+        },
+        end: async () => {
+          const status = await stop();
+          stop = undefined;
+          return status;
+        },
+      });
+      return;
+    }
     stop = worker();
     await until('connected', async () => (await control()).connections > 0, 95000);
     const {
