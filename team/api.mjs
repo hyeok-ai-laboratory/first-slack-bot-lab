@@ -64,6 +64,7 @@ export async function init() {
   cfg = {
     team: auth.team_id,
     bot: auth.user_id,
+    ...(!mock ? { tester: secret.SLACK_TESTER } : {}),
     app: null,
     channel,
     database,
@@ -74,6 +75,7 @@ export async function init() {
     scope: [
       auth.team_id,
       auth.user_id,
+      ...(!mock ? [secret.SLACK_TESTER] : []),
       channel,
       database,
       source,

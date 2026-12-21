@@ -14,6 +14,7 @@ test(
     const file = Object.entries({
       ...fixtureTarget,
       SLACK_TEAM: channel.context_team_id,
+      SLACK_TESTER: 'ULAB',
       SLACK_CHANNEL: channel.id,
       SLACK_APP_TOKEN: 'fixture-app',
       SLACK_BOT_TOKEN: 'fixture-bot',
@@ -34,6 +35,7 @@ test(
       if (saved === undefined) delete process.env.LAB_MOCK;
       else process.env.LAB_MOCK = saved;
     });
+    let members = ['UBOT', 'ULAB'];
     let workspace = 'TOTHER',
       shared = false;
     const calls = [];
@@ -46,8 +48,7 @@ test(
         return Response.json({ ok: true, team_id: workspace, user_id: 'UBOT', bot_id: 'BBOT' });
       if (pathname === '/api/conversations.info')
         return Response.json({ ok: true, channel: { ...channel, is_shared: shared } });
-      if (pathname === '/api/conversations.members')
-        return Response.json({ ok: true, members: ['UBOT', 'ULAB'] });
+      if (pathname === '/api/conversations.members') return Response.json({ ok: true, members });
       assert.fail('unexpected request');
     });
     const api = await import('../team/api.mjs');
@@ -63,6 +64,11 @@ test(
         assert.deepEqual(calls.splice(0), ['/api/auth.test', '/api/conversations.info']);
         assert.equal((await lab.pool.query('select 1 from bot_write_control')).rowCount, 0);
         shared = false;
+        members.push('UOTHER');
+        await assert.rejects(api.init(), /Test channel unavailable/);
+        assert.equal((await lab.pool.query('select 1 from bot_write_control')).rowCount, 0);
+        calls.length = 0;
+        members.pop();
         await api.init();
         assert.deepEqual(calls, [
           '/api/auth.test',
@@ -73,6 +79,12 @@ test(
           (await lab.pool.query('select paused,revision::int from bot_write_control')).rows,
           [{ paused: true, revision: 1 }],
         );
+        assert(api.cfg.scope.split(':').includes('ULAB'));
+        assert(await api.member('ULAB'));
+        members.push('UOTHER');
+        assert.equal(await api.member('ULAB'), false);
+        members = ['UOTHER', 'UBOT'];
+        assert.equal(await api.member('UOTHER'), false);
       },
       new URL('../team/schema.sql', import.meta.url),
     );

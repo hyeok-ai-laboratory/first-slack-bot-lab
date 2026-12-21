@@ -8,6 +8,7 @@ const { channel } = fixtures();
 const config = {
   ...fixtureTarget,
   SLACK_TEAM: channel.context_team_id,
+  SLACK_TESTER: 'ULAB',
   SLACK_CHANNEL: channel.id,
   SLACK_APP_TOKEN: 'fixture-app',
   SLACK_BOT_TOKEN: 'fixture-bot',
@@ -167,4 +168,24 @@ test('오류 원문을 내보내지 않고 재시도하거나 다른 호스트�
     rows[0] = bad;
     await run(rows, 'workspace', 1);
   }
+});
+
+test('실제 경로는 지정 계정과 봇 두 명만 조회를 계속한다', async () => {
+  for (const tester of [undefined, '', 'CLAB', 'U LAB']) {
+    const settings = { ...config, SLACK_TESTER: tester };
+    if (tester === undefined) delete settings.SLACK_TESTER;
+    await run([], 'settings', 0, settings);
+  }
+  for (const members of [
+    ['UBOT', 'UOTHER'],
+    ['UBOT', 'ULAB', 'UOTHER'],
+  ]) {
+    const rows = sample();
+    rows[2].members = members;
+    await run(rows, 'channel', 3);
+  }
+  await run(sample(), 'channel', 3, { ...config, SLACK_TESTER: 'UBOT' });
+  const reversed = sample();
+  reversed[2].members.reverse();
+  await run(reversed, 'readable', 6);
 });
