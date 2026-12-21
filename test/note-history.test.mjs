@@ -159,3 +159,54 @@ scenario('이력 삽입 오류 뒤 재시작해도 관측한 철회 버전은 �
   assert.equal(await sync(db, [withdrawn, nextB]), 'ready');
   await check(db, 4, []);
 });
+
+scenario(
+  '철회 시 결정문을 비워도 과거와 같은 판의 확정은 재기동 뒤 인용하지 않는다',
+  async ({ pool, restart }) => {
+    assert.equal(await sync(pool, [a, b]), 'ready');
+    assert.equal(await sync(pool, [{ ...withdrawn, decision: null }, b]), 'invalid');
+    await check(pool, 2, []);
+    const db = await restart();
+    assert.equal(await sync(db, [a, b]), 'stale');
+    await check(db, 2, []);
+    assert.equal(await sync(db, [b, { ...a, revision: 2 }]), 'conflict');
+    await check(db, 2, []);
+    const fresh = { ...a, revision: 3 };
+    assert.equal(await sync(db, [fresh, b]), 'ready');
+    await check(db, 3, [fresh]);
+  },
+);
+
+scenario(
+  '손상된 최신 버전은 순서와 무관하게 보존하고 잘못된 식별자와 과거 판은 무시한다',
+  async ({ pool }) => {
+    for (const [i, patch] of [
+      { decision: '' },
+      { decision: 'B → 진행' },
+      { confirmed: 'false' },
+      { decision: undefined },
+    ].entries()) {
+      const current = { ...a, revision: i * 2 + 1 };
+      const next = { ...current, revision: current.revision + 1 };
+      const invalid = { ...next, ...patch };
+      assert.equal(await sync(pool, [current, b]), 'ready');
+      for (const bad of [
+        { ...invalid, id: 'C' },
+        { ...invalid, revision: String(next.revision) },
+        { ...invalid, revision: 0 },
+      ]) {
+        assert.equal(await sync(pool, [bad, b]), 'invalid');
+        assert.equal(await sync(pool, [current, b]), 'ready');
+      }
+      assert.equal(await sync(pool, i % 2 ? [next, invalid] : [invalid, next]), 'invalid');
+      assert.equal(await sync(pool, [b, current]), 'stale');
+      assert.equal(await sync(pool, [next, b]), 'conflict');
+      await check(pool, i + 2, []);
+    }
+    const fresh = { ...a, revision: 9 };
+    assert.equal(await sync(pool, [fresh, b]), 'ready');
+    assert.equal(await sync(pool, [{ ...a, decision: null }, b]), 'invalid');
+    assert.equal(await sync(pool, [b, fresh]), 'ready');
+    await check(pool, 6, [fresh]);
+  },
+);

@@ -34,6 +34,20 @@ await cluster(
     await pool.query("update lab16.source set revision=2,confirmed=false where id='A'");
     await check('ready', 3, 0);
     await check('ready', 3, 0);
+    await pool.query("update lab16.source set revision=3,confirmed=true where id='A'");
+    await check('ready', 4, 1);
+    await pool.query(
+      "update lab16.source set revision=4,confirmed=false,decision=null where id='A'",
+    );
+    await check('invalid', 4, 0);
+    await pool.query(
+      "update lab16.source set revision=3,confirmed=true,decision='A → 진행' where id='A'",
+    );
+    await check('stale', 4, 0);
+    await pool.query("update lab16.source set revision=4 where id='A'");
+    await check('conflict', 4, 0);
+    await pool.query("update lab16.source set revision=5 where id='A'");
+    await check('ready', 5, 1);
   },
   new URL('./history.sql', import.meta.url),
 );

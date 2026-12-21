@@ -13,9 +13,10 @@ create table lab16.history (
 create table lab16.observed (
   id text primary key check (id in ('A','B')),
   revision integer not null,
-  confirmed boolean not null,
-  decision text not null,
-  disputed boolean not null default false
+  confirmed boolean,
+  decision text,
+  disputed boolean not null default false,
+  check (disputed or (confirmed is not null and decision is not null))
 );
 create table lab16.sync (
   singleton boolean primary key check (singleton),
@@ -55,16 +56,26 @@ begin
   for page in select value from jsonb_array_elements(pages) loop
     if (jsonb_typeof(page->'id')='string' and page->>'id' in ('A','B')
       and jsonb_typeof(page->'revision')='number' and page->>'revision' ~ '^[1-9][0-9]{0,8}$'
-      and jsonb_typeof(page->'confirmed')='boolean'
-      and jsonb_typeof(page->'decision')='string'
-      and page->>'decision' in ((page->>'id')||' → 진행',(page->>'id')||' → 완료')
     ) is not true then
       problem := 'invalid';
       continue;
     end if;
+    rev := (page->>'revision')::integer;
+    -- A missing decision can accompany a withdrawal. Keep the version
+    -- without publishing the malformed content or trusting a same-version retry.
+    if (jsonb_typeof(page->'confirmed')='boolean'
+      and jsonb_typeof(page->'decision')='string'
+      and page->>'decision' in ((page->>'id')||' → 진행',(page->>'id')||' → 완료')
+    ) is not true then
+      problem := 'invalid';
+      insert into lab16.observed (id,revision,disputed) values (page->>'id',rev,true)
+      on conflict (id) do update set revision=excluded.revision,
+        confirmed=null, decision=null, disputed=true
+        where lab16.observed.revision<=excluded.revision;
+      continue;
+    end if;
     if page->>'id'=any(seen) then problem := 'invalid'; end if;
     seen := array_append(seen,page->>'id');
-    rev := (page->>'revision')::integer;
     select * into prior from lab16.observed where id=page->>'id';
     if not found or rev > prior.revision then
       insert into lab16.observed (id,revision,confirmed,decision)
