@@ -4,14 +4,22 @@ import { writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 export async function importFlow({ home, config, pool }, input, id, role = 'workflow') {
-  assert.ok(role === 'workflow' || role === 'retry_worker');
+  assert.ok(['workflow', 'retry_worker', 'collector'].includes(role));
   const flow = structuredClone(input);
   const password = randomBytes(24).toString('hex');
   await pool.query('alter role ' + role + " password '" + password + "'");
   const { host, port, database } = config;
   const credential = {
-    id: role === 'workflow' ? 'LabTemporaryPg' : 'LabTemporaryRetry',
-    name: role === 'workflow' ? 'Temporary lab' : 'Temporary retry',
+    id: {
+      workflow: 'LabTemporaryPg',
+      retry_worker: 'LabTemporaryRetry',
+      collector: 'LabTemporaryCollector',
+    }[role],
+    name: {
+      workflow: 'Temporary lab',
+      retry_worker: 'Temporary retry',
+      collector: 'Temporary collector',
+    }[role],
     type: 'postgres',
     data: { host, port, database, user: role, password, ssl: 'disable' },
   };
