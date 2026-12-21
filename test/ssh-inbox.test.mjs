@@ -136,3 +136,43 @@ scenario(
     assert.equal((await pool.query(add, ['after'])).rows[0].reply, null);
   },
 );
+
+scenario(
+  '재설치는 이전 전환 시각과 유효한 대기 승인을 보존하고 설치 실패를 롤백한다',
+  async (pool) => {
+    const db = await pool.connect();
+    const state = async () =>
+      (await db.query('select paused,revision,changed_at::text from lab32.control')).rows;
+    try {
+      await db.query(change, [1, false]);
+      await db.query(add, ['old']);
+      await db.query(ddl);
+      assert.match(
+        (await db.query("select reply from public.inbox where id='old'")).rows[0].reply,
+        /승인 중지/,
+      );
+      const enabled = await state();
+      assert.equal((await db.query(add, ['fresh'])).rows[0].reply, null);
+      await db.query(ddl);
+      assert.deepEqual(await state(), enabled);
+      assert.equal(
+        (await db.query("select reply from public.inbox where id='fresh'")).rows[0].reply,
+        null,
+      );
+      await db.query(change, [2, true]);
+      const paused = await state();
+      await db.query(ddl);
+      assert.deepEqual(await state(), paused);
+      await assert.rejects(db.query(ddl.replace('commit;', 'select 1/0; commit;')), {
+        code: '22012',
+      });
+      await db.query('rollback');
+      assert.deepEqual(await state(), paused);
+      assert.match((await db.query(add, ['blocked'])).rows[0].reply, /승인 중지/);
+      assert.equal((await db.query(change, [3, false])).rows[0].rev, 4);
+      assert.equal((await db.query(add, ['new'])).rows[0].reply, null);
+    } finally {
+      db.release(true);
+    }
+  },
+);
