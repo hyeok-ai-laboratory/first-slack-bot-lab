@@ -4,15 +4,15 @@
 
 ## 입력과 실행
 
-- #133 수신기 eb688b9c8386231c7c3ddff6d1ed9346b9d106bc
+- #137 수신기 62261ed1110c4ba0aebe4ebef15ae1b77925fe7d
 - #111 브리핑 24c64fbce08817afd886d4f48e5b0b96f1675642
-- 예상 결합 트리 57840abdd4895710a65c6759f724d063170df4eb
+- 예상 결합 트리 d72187c78c7b227849bc3ac20eca492b4b29ef81
 - 실험 보조 코드 ac01711f944138f1386062ec3d631cb21b37cee1 및 수신기의 #122 실험
 
 Git 2.56.1과 Node 24에서 검증했다. 저장소 루트에서 위 커밋들과 공통 조상까지 로컬에 준비한다. PR의 현재 커밋이 바뀌어도 자동으로 새 코드를 가져오지 않는다.
 
 ```sh
-git fetch origin refs/pull/133/head refs/pull/111/head
+git fetch origin refs/pull/137/head refs/pull/111/head
 node --test test/candidate.test.mjs
 node experiments/126/smoke.mjs
 ```
