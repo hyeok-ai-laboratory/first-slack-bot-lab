@@ -128,6 +128,16 @@ export async function scheduledCollection() {
   const db = await pool.connect();
   try {
     await db.query('select pg_advisory_lock(203006)');
+    if (cfg.tester && !(await member(cfg.tester).catch(() => false))) {
+      await db.query(
+        `insert into note_sync(scope,checked,outcome,scheduled_at,scheduled_result)
+        values($1,now(),'audience',now(),'audience')
+        on conflict(scope) do update set checked=now(),outcome='audience',scheduled_at=now(),scheduled_result='audience',comparable_from=null`,
+        [cfg.scope],
+      );
+      await invalidate(db, cfg.scope);
+      return false;
+    }
     return Boolean(await collect(db, true));
   } finally {
     db.release(true);
