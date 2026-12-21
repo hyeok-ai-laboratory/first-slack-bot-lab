@@ -6,7 +6,7 @@ export async function lookup(pool, id, env = process.env) {
   if (env.LAB_MOCK !== '1' || env.LAB_CHANNEL_ONLY !== '1' || pool.options.host !== '127.0.0.1')
     throw Error('Local channel fixture required');
   const incoming = await pool.query(
-    "select 1 from inbox where id=$1 and intent='why' and reply_snapshot ? 'lookup'",
+    "select 1 from inbox where id=$1 and intent='why' and reply_snapshot is not null",
     [id],
   );
   if (!incoming.rowCount) return true;
@@ -16,7 +16,7 @@ export async function lookup(pool, id, env = process.env) {
   } = await pool.query(
     `
     select q.event_id,q.ticket from lab50.question q
-    join lab54.lookup_requests v on v.id=q.event_id
+    join lab154.requests v on v.id=q.event_id
     join lab16.sync s on s.ticket=q.ticket and s.state='ready'
     where q.event_id=$1 and not q.matched`,
     [id],

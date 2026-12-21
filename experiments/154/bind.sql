@@ -1,5 +1,6 @@
 -- Disposable single-channel lab. No caller-supplied thread, actor or evidence.
 create schema lab154;
+create view lab154.requests as select * from lab54.lookup_requests;
 create function lab154.bind_questions() returns integer
 language plpgsql security definer set search_path=pg_catalog as $$
 declare
@@ -10,7 +11,7 @@ begin
   select ticket into current_ticket from lab16.sync where singleton and state='ready' for share;
   if not found then return 0; end if;
   for candidate in
-    select v.* from lab54.lookup_requests v
+    select v.* from lab154.requests v
     join public.inbox e on e.id=v.id
     join public.inbox r on r.id=v.root_id
     where not exists(select 1 from lab50.question q where q.event_id=v.id)

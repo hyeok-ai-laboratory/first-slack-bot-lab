@@ -19,7 +19,7 @@ try {
     join(pack, 'node_modules/@electric-sql'),
     'dir',
   );
-  execFileSync(process.execPath, ['experiments/156/receiver.mjs'], opts);
+  execFileSync(process.execPath, ['experiments/156/receiver.mjs', ...process.argv.slice(2)], opts);
 } finally {
   rmSync(pack, { recursive: true, force: true });
 }

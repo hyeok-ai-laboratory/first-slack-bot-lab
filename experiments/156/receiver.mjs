@@ -10,6 +10,8 @@ import { local } from '../64/local.mjs';
 import { until } from '../74/events.mjs';
 import { configure, inject } from '../142/fixture.mjs';
 
+const proposal = process.argv[2] === 'proposal';
+assert(process.argv.length === 2 || (proposal && process.argv.length === 3));
 const read = (path) => readFileSync(path, 'utf8');
 await isolated(async (lab) => {
   const { pool, home } = lab;
@@ -24,7 +26,13 @@ await isolated(async (lab) => {
   );
   const { control, worker, fixture } = await local(lab, 'tasks');
   writeFileSync(team + 'api.mjs', configure(read(team + 'api.mjs')));
-  writeFileSync(team + 'fixture.mjs', inject(read(team + 'fixture.mjs')));
+  let server = inject(read(team + 'fixture.mjs'));
+  if (proposal) {
+    const stamp = "ts: '1700000001.000001'";
+    assert.equal(server.split(stamp).length, 2);
+    server = server.replace(stamp, "ts: (Date.now()/1000).toFixed(3)+'000'");
+  }
+  writeFileSync(team + 'fixture.mjs', server);
   copyFileSync('team/write-control.sql', team + 'write-control.sql');
   const stopFixture = fixture();
   let stop;
@@ -61,6 +69,11 @@ await isolated(async (lab) => {
     await pool.query(read('experiments/154/bind.sql'));
     await pool.query('create table lab156_decision(event_id text, allowed boolean not null)');
     await pool.query(read('experiments/158/notice.sql'));
+    if (proposal) {
+      const { check } = await import('../160/check.mjs');
+      await check({ pool, control, send, receipt });
+      return;
+    }
     const root = await send('회의록 근거 A');
     await receipt(root);
     assert.equal(await refresh(pool, pages.slice(0, 1)), 'incomplete');
