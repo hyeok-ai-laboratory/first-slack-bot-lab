@@ -42,7 +42,7 @@ export function trial(run) {
       snapshot,
     ]);
     await install(pool, 'lab', note);
-    async function prepare(event, query = [1, 0]) {
+    async function prepare(event, query = [1, 0], load) {
       await pool.query(
         "insert into inbox(id,scope,thread,actor,reply,reply_snapshot) values($1,'lab',$2,$3,$4,$5)",
         [
@@ -53,7 +53,7 @@ export function trial(run) {
           snapshot,
         ],
       );
-      return ask(lab, { ...request, event }, query);
+      return ask(lab, { ...request, event }, query, load);
     }
     await run(lab, prepare);
   });

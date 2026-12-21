@@ -1,13 +1,28 @@
-// Optional disposable checkout with the team directory from PR #53.
+// Default: #53. Use single or paired with #109 in a disposable merge tree.
 import assert from 'node:assert/strict';
 import { fixtures } from '../10/mention.mjs';
 import { refresh } from '../18/setup.mjs';
-import { pages, withdrawn } from '../48/sample.mjs';
+import { pages as originalPages, index } from '../48/sample.mjs';
+import { agreement, link } from '../106/pair.mjs';
 import { isolated, ask } from '../50/search.mjs';
 import { edited, install } from './setup.mjs';
 import { reader } from './smoke.mjs';
 
+const style = process.argv[2] ?? 'legacy';
+assert(['legacy', 'single', 'paired'].includes(style));
+const paired = style === 'paired';
+const pages = paired ? [originalPages[0], agreement] : originalPages;
+const withdrawn = [{ ...pages[0], revision: 3, confirmed: false }, pages[1]];
+const other = 'ffffffffffff4fff8fffffffffffffff';
+const otherTime = '2030-01-02T00:00:00.000Z';
+const vectors = paired
+  ? [...index, { ...agreement, scope: 'lab', embedding: [0.05, 0.95] }]
+  : index;
 process.env.LAB_MOCK = '1';
+if (paired) {
+  const { fixtureTarget } = await import('../../team/target.mjs');
+  fixtureTarget.NOTION_CHECK_NOTE = other;
+}
 const api = await import('../../team/api.mjs');
 const { parse } = await import('../../team/policy.mjs');
 const { processEvent, respond } = await import('../../team/approval.mjs');
@@ -35,18 +50,19 @@ globalThis.fetch = async (url, options) => {
       assert.equal(body.channel, channel.id);
       assert.equal(body.thread_ts, root.event.ts);
       posts.push(body.text);
-      return ok({ ts: '1700000000.000002' });
+      return ok({ channel: channel.id, ts: '1700000000.000002' });
     }
   }
   assert.equal(options.method, 'GET');
-  const note = endpoint.pathname === '/pages/' + cfg.note;
+  const check = paired && endpoint.pathname === '/pages/' + other;
+  const note = check || endpoint.pathname === '/pages/' + cfg.note;
   if (!note) assert.equal(endpoint.pathname, '/pages/' + cfg.task);
   return ok({
     object: 'page',
-    id: note ? cfg.note : cfg.task,
+    id: check ? other : note ? cfg.note : cfg.task,
     archived: false,
     in_trash: false,
-    last_edited_time: edited,
+    last_edited_time: check ? otherTime : edited,
     parent: { type: 'data_source_id', database_id: cfg.database, data_source_id: cfg.source },
     properties: note
       ? { 확정: { checkbox: true }, 결정: { rich_text: rich(pages[0].decision) } }
@@ -59,6 +75,10 @@ try {
     const { pool, config } = lab;
     Object.assign(api.pool.options, config);
     try {
+      if (paired) {
+        await link(pool);
+        assert.equal(await refresh(pool, pages), 'ready');
+      }
       await api.init();
       const { scope, note } = api.cfg;
       async function receive(body) {
@@ -79,7 +99,9 @@ try {
       );
       async function question(event) {
         const { thread, actor } = await receive({ ...why, event_id: event });
-        assert(await ask(lab, { event, thread, actor, channel: channel.id }, [1, 0]));
+        assert(
+          await ask(lab, { event, thread, actor, channel: channel.id }, [1, 0], () => vectors),
+        );
       }
       // A second collection invalidates the search ticket even with identical pages.
       await question('EvControl');
@@ -87,6 +109,16 @@ try {
       assert(await respond('EvControl'));
       assert.equal(posts.length, 2);
       await install(pool, scope, note);
+      await pool.query(
+        'update lab54.binding set style=$1,other_note=$2,other_edited=$3,other_revision=$4',
+        [
+          style,
+          paired ? other : null,
+          paired ? otherTime : null,
+          paired ? agreement.revision : null,
+        ],
+      );
+      if (paired) assert(posts[1].includes(other) && posts[1].includes(otherTime));
       for (const id of ['EvNow', 'EvOld', 'EvLate']) await question(id);
       const read = await reader(lab);
       const batch = read();
@@ -130,6 +162,7 @@ try {
         3,
       );
       console.log(
+        style,
         'recollected control posts 1, guarded 0, valid 1/6, withdrawn 0, closed 0, unclaimed 3',
       );
     } finally {
