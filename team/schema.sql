@@ -53,3 +53,12 @@ create table if not exists task_requests (
  state text not null default 'pending', created timestamptz not null default now(),
  primary key(scope,thread), unique(request_key)
 );
+create table if not exists team_cache (
+ scope text not null, source text not null, docs jsonb not null, observed timestamptz not null,
+ ok boolean not null, primary key(scope,source)
+);
+create table if not exists calendar_requests (
+ scope text not null,thread text not null,actor text not null,event_id text not null,
+ snapshot jsonb not null,state text not null default 'pending',created timestamptz default now(),
+ primary key(scope,thread)
+);
