@@ -10,9 +10,10 @@ import { local } from '../64/local.mjs';
 import { until } from '../74/events.mjs';
 import { configure, inject } from '../142/fixture.mjs';
 
+const batch = process.argv[2] === 'batch';
 const notice = process.argv[2] === 'notice';
 const proposal = notice || process.argv[2] === 'proposal';
-assert(process.argv.length === 2 || (proposal && process.argv.length === 3));
+assert(process.argv.length === 2 || ((batch || proposal) && process.argv.length === 3));
 const read = (path) => readFileSync(path, 'utf8');
 await isolated(async (lab) => {
   const { pool, home } = lab;
@@ -70,6 +71,27 @@ await isolated(async (lab) => {
     await pool.query(read('experiments/154/bind.sql'));
     await pool.query('create table lab156_decision(event_id text, allowed boolean not null)');
     await pool.query(read('experiments/158/notice.sql'));
+    if (batch) {
+      const { check } = await import('../165/check.mjs');
+      await check({
+        control,
+        pool,
+        restart: async () => {
+          await stop();
+          stop = undefined;
+          const db = await lab.restart();
+          const connections = (await control()).connections;
+          stop = worker();
+          await until(
+            'reconnected',
+            async () => (await control()).connections > connections,
+            95000,
+          );
+          return db;
+        },
+      });
+      return;
+    }
     if (proposal) {
       const { check } = await import('../160/check.mjs');
       await check({ pool, control, send, receipt, notice });
