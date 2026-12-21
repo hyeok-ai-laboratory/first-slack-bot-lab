@@ -1,5 +1,11 @@
 -- A single isolated pair of synthetic pages. The driver controls the source.
 create schema lab16;
+-- Fixture owner only. Page content cannot assign a different task.
+create table lab16.target (
+  source text primary key check (source in ('A','B')),
+  task text not null check (task in ('A','B'))
+);
+insert into lab16.target values ('A','A'),('B','B');
 create table lab16.source (id text primary key, revision integer, confirmed boolean, decision text);
 create table lab16.history (
   id text check (id in ('A','B')),
@@ -47,6 +53,7 @@ declare
   problem text;
   seen text[] := '{}';
   rev integer;
+  task_id text;
 begin
   -- Take the same lock as begin_read and consume the ticket once.
   update lab16.sync set state='blocked' where ticket=expected and state='reading';
@@ -61,11 +68,16 @@ begin
       continue;
     end if;
     rev := (page->>'revision')::integer;
+    select task into task_id from lab16.target where source=page->>'id';
+    if not found then
+      problem := 'invalid';
+      continue;
+    end if;
     -- A missing decision can accompany a withdrawal. Keep the version
     -- without publishing the malformed content or trusting a same-version retry.
     if (jsonb_typeof(page->'confirmed')='boolean'
       and jsonb_typeof(page->'decision')='string'
-      and page->>'decision' in ((page->>'id')||' → 진행',(page->>'id')||' → 완료')
+      and page->>'decision' in (task_id||' → 진행',task_id||' → 완료')
     ) is not true then
       problem := 'invalid';
       insert into lab16.observed (id,revision,disputed) values (page->>'id',rev,true)
@@ -91,6 +103,14 @@ begin
     end if;
   end loop;
   if problem is not null then return problem; end if;
+  -- At this point both observed rows match this complete batch. Preserve
+  -- their version guards even if the confirmed assignments disagree.
+  if exists (
+    select t.task from lab16.observed o join lab16.target t on t.source=o.id
+    where o.confirmed group by t.task having count(distinct o.decision)>1
+  ) then
+    return 'task_conflict';
+  end if;
   -- Roll back a failed publish without losing observed withdrawals.
   begin
     insert into lab16.history
