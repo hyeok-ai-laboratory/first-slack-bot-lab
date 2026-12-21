@@ -14,7 +14,8 @@ const alerts = process.argv[2] === 'alerts';
 const reboot = process.argv[2] === 'reboot';
 const beforePrefix = process.argv[2] === 'before-prefix';
 const prefixed = beforePrefix || process.argv[2] === 'prefixed';
-const idle = process.argv[2] === 'idle';
+const changing = ['target-idle', 'target-write'].includes(process.argv[2]);
+const idle = changing || process.argv[2] === 'idle';
 const known = idle || prefixed || reboot || alerts || process.argv[2] === 'known';
 const late = known || process.argv[2] === 'claimed';
 const runtime = late || process.argv[2] === 'runtime';
@@ -50,7 +51,7 @@ await isolated(async (lab) => {
     install(home);
     if (late) (await import('../172/install.mjs')).install(home, known);
   }
-  if (prefixed) (await import('../179/prefix.mjs')).prefix(home);
+  if (prefixed || changing) (await import('../179/prefix.mjs')).prefix(home);
   const stopFixture = fixture();
   let stop;
   let count = 0;
@@ -79,14 +80,18 @@ await isolated(async (lab) => {
     if (idle) {
       const { startIfCurrent } = await import('../183/watch.mjs');
       const { check } = await import('../183/check.mjs');
+      const targetLab = changing
+        ? (await import('../186/lab.mjs')).lab(home, fixtureTarget, process.argv[2], control)
+        : null;
       await check({
+        targetLab,
         home,
         pool,
         control,
         begin: async () => {
           assert(!stop);
           const before = (await control()).connections;
-          stop = startIfCurrent(home, worker);
+          stop = startIfCurrent(home, () => (!targetLab || targetLab.allowed() ? worker() : null));
           if (!stop) return false;
           await until('idle connection', async () => (await control()).connections > before, 95000);
           return true;
