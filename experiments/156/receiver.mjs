@@ -10,7 +10,8 @@ import { local } from '../64/local.mjs';
 import { until } from '../74/events.mjs';
 import { configure, inject } from '../142/fixture.mjs';
 
-const proposal = process.argv[2] === 'proposal';
+const notice = process.argv[2] === 'notice';
+const proposal = notice || process.argv[2] === 'proposal';
 assert(process.argv.length === 2 || (proposal && process.argv.length === 3));
 const read = (path) => readFileSync(path, 'utf8');
 await isolated(async (lab) => {
@@ -71,7 +72,7 @@ await isolated(async (lab) => {
     await pool.query(read('experiments/158/notice.sql'));
     if (proposal) {
       const { check } = await import('../160/check.mjs');
-      await check({ pool, control, send, receipt });
+      await check({ pool, control, send, receipt, notice });
       return;
     }
     const root = await send('회의록 근거 A');

@@ -1,5 +1,5 @@
 -- Only in the disposable single-channel receiver. No new citation candidates.
-create or replace view lab54.notices as
+create view lab54.lookup_notices as
 select e.id
 from public.inbox e
 join lab54.binding b using(scope)
@@ -16,6 +16,8 @@ where e.intent='why' and e.sent is null and e.sending is null
   and not exists(select from lab50.question q where q.event_id=e.id)
   and not exists(select from public.inbox x where (x.scope,x.thread)=(e.scope,e.thread)
     and x.event_ts=x.thread and x.id<>r.id);
+
+create or replace view lab54.notices as select id from lab54.lookup_notices;
 
 create function lab54.lock_notice() returns trigger language plpgsql as $$
 begin

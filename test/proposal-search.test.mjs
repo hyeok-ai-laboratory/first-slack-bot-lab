@@ -119,5 +119,39 @@ test('확인된 제안과 승인 접수를 등록과 발송 시 다시 검사한
       results.reduce((a, b) => a + b),
       1,
     );
+
+    await pool.query(`insert into inbox(id,scope,thread,actor,intent,event_ts,reply)
+      values ('Notice','lab','1700000000.000001','U','why','1700000007.000001',
+      '반영 여부 미확인 — 중복 변경을 막기 위해 재시도하지 않았습니다. 같은 스레드에서 봇을 멘션해 결과를 요청하세요.')`);
+    assert.equal(await claim(pool, 'Notice'), 0);
+    for (const path of ['158/notice', '162/notice'])
+      await pool.query(
+        readFileSync(new URL('../experiments/' + path + '.sql', import.meta.url), 'utf8'),
+      );
+    assert.equal(await bind(pool), 0);
+    assert.equal((await pool.query("select 1 from lab54.pending() where id='Notice'")).rowCount, 0);
+    await deny(
+      [
+        "update inbox set reply=reply||'x' where id='Notice'",
+        "update inbox set reply_snapshot='{}' where id='Notice'",
+        "update inbox set actor='U2' where id='Notice'",
+        "update inbox set receipt_verified=false where id='R'",
+        "update inbox set reply=reply||'x' where id='R'",
+        "update inbox set reply_snapshot='{}' where id='A'",
+        "update inbox set receipt_verified=false where id='A'",
+        "update inbox set response_ts='1700000007.000001' where id='A'",
+        "update inbox set scope='other' where id='A'",
+        "update proposal set state='writing'",
+        "update proposal set state='rejected'",
+        "insert into lab50.question select 'Notice',channel,thread,actor,ticket,source,revision,quote,matched from lab50.question where event_id='After'",
+      ],
+      'Notice',
+    );
+    const fresh = await lab.restart();
+    const sent = await Promise.all(Array.from({ length: 6 }, () => claim(fresh, 'Notice')));
+    assert.equal(
+      sent.reduce((a, b) => a + b),
+      1,
+    );
   }),
 );
