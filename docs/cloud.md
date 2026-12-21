@@ -11,6 +11,34 @@ node scripts/cloud.mjs test
 
 각 검증은 임의 이름의 전용 Compose 프로젝트와 가짜 서비스, 내부 네트워크, 임시 DB를 쓴다. 회의록 승인, 업무 등록과 상태 변경, 예약 전달을 검증한 후 해당 테스트 프로젝트와 볼륨만 제거한다. 실제 토큰은 개발 PC에 복사하지 않는다. 공개 PR은 GitHub Actions를 통과한 뒤 검토한다. 신뢰하지 않는 PR을 VM에서 실행하지 않는다.
 
+## 다른 PC와 새 Codex 세션
+
+Slack 사용에는 SSH가 필요 없다. 코드 수정과 격리 테스트는 GitHub 저장소만으로 시작할 수 있다. 배포 상태 확인은 VM 관리 권한이 있는 계정으로 수행한다. 다른 PC에 기존 개인 키, 브라우저 프로필, 토큰 또는 클라우드 설정 폴더를 복사하지 않는다.
+
+1. 관리자가 전달한 프로젝트, 영역, VM 이름과 서버 키 지문을 확인한다. 브라우저의 Cloud Shell이나 로컬 Google Cloud CLI에서 본인 계정을 사용한다. 로컬에서는 먼저 `gcloud auth login`으로 로그인한다. GitHub는 별도로 `gh auth status`를 확인한다.
+2. 아래에서 PROJECT, ZONE, VM에 전달받은 값만 넣는다. SSH 명령은 새 키를 만들고 공개 키를 등록할 수 있다. 처음에는 터미널에서 직접 실행해 로그인과 지문 확인을 마친다. VM 내부에서 `sudo` 가능한 관리자만 상태를 확인한다.
+
+```sh
+gcloud auth list --filter=status:ACTIVE
+gcloud compute instances describe "$VM" --project="$PROJECT" --zone="$ZONE" --format='value(status)'
+gcloud compute ssh "toastadmin@$VM" --project="$PROJECT" --zone="$ZONE" --tunnel-through-iap
+```
+
+3. VM에서 아래 명령을 실행한다. 배포 커밋과 연결 상태, 활성 예약 수를 확인한다. 새 PC에 신뢰한 이 브랜치가 있으면 같은 검사를 담은 scripts/remote-status.sh를 SSH 표준 입력으로 전달해도 된다.
+
+```sh
+cd "/srv/toast/releases/$(sudo cat /srv/toast/private/release)"
+sudo env TOAST_HOME=/srv/toast/private node scripts/cloud.mjs status
+```
+
+4. 개발 PC의 새 clone에서 `git fetch origin` 후 표시된 배포 SHA와 main, 열린 PR을 비교한다. 배포 기능이 아직 main에 없으면 이슈를 만들고 README의 task start 직후, 새 커밋이 없는 해당 작업 브랜치에서만 `git rebase --onto "$DEPLOYED_SHA" HEAD`로 시작점을 정한다. 기존 작업 브랜치에는 실행하지 않는다. 기반 PR을 명시하고 실제 배포 디렉터리는 편집하지 않는다. 로컬 가상 테스트는 `npm ci --ignore-scripts`와 `node scripts/cloud.mjs test`로 실행한다.
+
+권한 오류는 순서대로 좁힌다. 인스턴스 조회 실패는 활성 계정과 프로젝트 및 영역, IAP 거부는 터널 권한과 네트워크, publickey 오류는 해당 PC의 공개 키 등록과 VM 사용자, sudo 오류는 OS 관리 권한을 확인한다. `gcloud compute ssh`에 `--troubleshoot`를 추가해 진단한다. 공개 SSH 포트를 열거나 다른 사람에게 소유자 권한을 부여하지 않는다. 웹 채팅에서 로컬 CLI를 사용할 수 없다면 Cloud Shell에서 상태만 확인하고 민감한 내용을 제외해 전달한다.
+
+## 리전 이전
+
+수신기를 먼저 멈추고 DB 덤프와 예약, 미처리 이벤트, 미확인 쓰기, 배포 커밋을 확인한다. DB와 원본 VM을 정지한 상태에서 디스크 스냅샷을 만들고 대상 리전의 비공개 네트워크에서 복원한다. 기존 VM은 정지 상태로 보존한다. 백업과 서버 지문을 대조하고 DB를 먼저 시작한다. 상태가 일치하면 수신기 하나만 시작하고 실제 재연결과 다음 수집을 확인한다. 전환 뒤 쓰기가 발생하면 최신 DB를 보존하고 이력을 대조한 뒤 복구한다. 정지한 원본 디스크와 스냅샷도 과금될 수 있다.
+
 ## VM 준비와 최초 이전
 
 비공개 테스트 전용 Linux VM 한 대에 Git, Docker Compose v2, Node.js 24를 설치한다. 별도 VPC에서 IAP SSH만 허용하고 앱과 DB 포트는 공개하지 않는다. SSH 경로는 `gcloud compute ssh VM --project PROJECT --zone ZONE --tunnel-through-iap`이다. VM 관리자는 Docker와 비밀 파일을 읽을 수 있으므로 신뢰한 관리자만 허용한다.
