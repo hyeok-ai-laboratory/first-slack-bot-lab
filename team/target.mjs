@@ -17,7 +17,10 @@ export function target(settings) {
   if (ids.includes(null) || new Set(ids).size !== 4)
     throw Error('Check Notion database, data source and page IDs');
   const [database, source, note, task] = ids;
-  return { database, source, note, task };
+  if (!Object.hasOwn(settings, 'NOTION_CHECK_NOTE')) return { database, source, note, task };
+  const checkNote = id(settings.NOTION_CHECK_NOTE);
+  if (!checkNote || ids.includes(checkNote)) throw Error('Check Notion comparison page');
+  return { database, source, note, task, checkNote };
 }
 
 export function matches(page, expected, cfg) {

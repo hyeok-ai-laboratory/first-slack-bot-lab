@@ -175,3 +175,18 @@ test('회의록 장애 알림은 정확한 최상위 멘션으로만 전환한�
     assert(!parse({ ...root, event: { ...root.event, text: text + ' DM' } }, cfg));
   }
 });
+
+test('대조 회의록은 별도의 유효한 페이지 한 건만 지정할 수 있다', () => {
+  const check = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+  assert.equal(
+    target({ ...fixtureTarget, NOTION_CHECK_NOTE: check }).checkNote,
+    check.replaceAll('-', ''),
+  );
+  for (const value of [
+    null,
+    '',
+    'not-an-id',
+    ...Object.values(fixtureTarget).map((v) => v.replaceAll('-', '').toUpperCase()),
+  ])
+    assert.throws(() => target({ ...fixtureTarget, NOTION_CHECK_NOTE: value }), /Check Notion/);
+});

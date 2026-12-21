@@ -94,8 +94,14 @@ export function snapshot(note, task, cfg) {
     note.properties.확정?.checkbox !== true
   )
     return;
-  const plain = (arr) => (arr?.length === 1 && arr[0].type === 'text' ? arr[0].plain_text : null);
-  const name = plain(Object.values(task.properties).find((p) => p.type === 'title')?.title);
+  const plain = (arr) =>
+    Array.isArray(arr) &&
+    arr.length === 1 &&
+    arr[0]?.type === 'text' &&
+    typeof arr[0].plain_text === 'string'
+      ? arr[0].plain_text
+      : null;
+  const name = plain(Object.values(task.properties).find((p) => p?.type === 'title')?.title);
   const quote = plain(note.properties.결정?.rich_text);
   const before = plain(task.properties.상태?.rich_text);
   if (

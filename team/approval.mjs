@@ -17,6 +17,29 @@ function validTime(time) {
     new Date(time).toISOString() === time.replace(/(:\d\d)Z$/, '$1.000Z')
   );
 }
+// Store both high water marks in one statement, including when only one
+// page responded. An inconsistent revision stays blocked until a newer edit.
+async function checkPair(db, pair, unavailable) {
+  const observed = (pair ?? []).filter((row) => validTime(row?.edited));
+  const result = await db.query(
+    `insert into note_guard as g(scope,page,edited,decision)
+ select $1,page,edited,decision from jsonb_to_recordset($2::jsonb)
+ as r(page text,edited timestamptz,decision text)
+ on conflict (scope,page) do update set
+ conflicted=g.edited=excluded.edited and (g.conflicted or g.decision is distinct from excluded.decision),
+ edited=excluded.edited,decision=excluded.decision
+ where g.edited<=excluded.edited returning conflicted`,
+    [cfg.scope, JSON.stringify(observed)],
+  );
+  if (unavailable) return 'unavailable';
+  if (observed.length !== 2) return 'invalid';
+  if (result.rowCount !== 2) return 'older';
+  if (result.rows.some((r) => r.conflicted)) return 'conflict';
+  if (observed.some((r) => !r.confirmed)) return 'withdrawn';
+  if (observed.some((r) => !r.decision)) return 'invalid';
+  if (pair[0].decision !== pair[1].decision) return 'conflict';
+}
+
 // Caller holds the same session lock as approval and dispatch.
 async function collect(db, scheduled = false) {
   const key = cfg.scope;
@@ -35,9 +58,12 @@ async function collect(db, scheduled = false) {
     edited,
     withdrawn,
     unavailable,
+    pair,
     evidence: s,
   } = await current().catch(() => ({ unavailable: true }));
-  let outcome = unavailable ? 'unavailable' : 'invalid';
+  const blocked = cfg.checkNote && (await checkPair(db, pair, unavailable));
+  if (cfg.checkNote && !blocked && s) s.checkTime = pair[1].edited;
+  let outcome = blocked ?? (unavailable ? 'unavailable' : 'invalid');
   if (validTime(edited)) {
     // Keep the note watermark even when the other page was unavailable.
     const {
@@ -51,7 +77,7 @@ async function collect(db, scheduled = false) {
     );
     if (!latest) outcome = 'older';
     else if (latest.withdrawn) outcome = 'withdrawn';
-    else if (s) {
+    else if (s && !blocked) {
       const {
         rows: [version],
       } = await db.query(
@@ -99,11 +125,21 @@ export async function scheduledCollection() {
 }
 
 function citation(s) {
-  return '확정 회의록 “' + s.quote + '” · https://www.notion.so/' + cfg.note.replaceAll('-', '');
+  const primary =
+    '확정 회의록 “' + s.quote + '” · https://www.notion.so/' + cfg.note.replaceAll('-', '');
+  return cfg.checkNote
+    ? primary +
+        ' · ' +
+        s.noteTime +
+        '\n일치한 대조 회의록 · https://www.notion.so/' +
+        cfg.checkNote +
+        ' · ' +
+        s.checkTime
+    : primary;
 }
 
 async function answer(db, intent, s) {
-  const source = citation(s) + ' · ' + s.noteTime;
+  const source = cfg.checkNote ? citation(s) : citation(s) + ' · ' + s.noteTime;
   if (intent === 'why') return source + '\n변경 사유 미확인 · 결정 내용만 확인했습니다.';
   // Never skip over a different task or a gap to find a more convenient match.
   const {
@@ -138,6 +174,16 @@ async function readProgress(db) {
   return scoped(describe(evidence.before, status), { evidence, status });
 }
 
+function matchesApplied(s, old) {
+  return (
+    !!s &&
+    s.name === old.name &&
+    s.before === old.after &&
+    s.quote === old.quote &&
+    s.noteTime === old.noteTime &&
+    s.checkTime === old.checkTime
+  );
+}
 async function decide(db, e) {
   if (e.intent === 'collect')
     return (await collect(db)) ? '요청 시점에 확정 회의록 수집 완료. 업무 변경 없음.' : unknown;
@@ -191,12 +237,7 @@ async function decide(db, e) {
   }
   const old = p?.snapshot ?? s;
   if (p?.state === 'writing' || p?.state === 'applied') {
-    if (
-      s?.name === old.name &&
-      s.before === old.after &&
-      s.quote === old.quote &&
-      s.noteTime === old.noteTime
-    ) {
+    if (matchesApplied(s, old)) {
       await state('applied');
       if (e.intent === 'why' || e.intent === 'history')
         return scoped(await answer(db, e.intent, s), s);
@@ -262,13 +303,7 @@ async function decide(db, e) {
   } catch {
     return uncertain;
   }
-  if (
-    actual?.name !== old.name ||
-    actual.before !== old.after ||
-    actual.noteTime !== old.noteTime ||
-    actual.quote !== old.quote
-  )
-    return uncertain;
+  if (!matchesApplied(actual, old)) return uncertain;
   await state('applied');
   return scoped('재조회 확인 · ' + old.name + ' 상태 ' + old.after, actual);
 }
@@ -400,13 +435,7 @@ async function stillCurrent(db, e) {
   // An intervening failed collection can break continuity even for an applied proposal.
   if (e.intent === 'history' && e.reply !== (await answer(db, e.intent, s))) return false;
   if (p.state === 'applied') {
-    if (
-      s.name !== p.snapshot.name ||
-      s.before !== p.snapshot.after ||
-      s.quote !== p.snapshot.quote ||
-      s.noteTime !== p.snapshot.noteTime
-    )
-      return false;
+    if (!matchesApplied(s, p.snapshot)) return false;
   } else if (!isDeepStrictEqual(s, p.snapshot)) return false;
   return true;
 }

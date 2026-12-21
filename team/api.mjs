@@ -52,7 +52,7 @@ export async function slack(method, data) {
 }
 export let cfg;
 export async function init() {
-  const { database, source, note, task } = target(secret);
+  const { database, source, note, task, checkNote } = target(secret);
   const channel = mock ? 'CLABONLY' : secret.SLACK_CHANNEL;
   await pool.query(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
   const auth = await slack('auth.test');
@@ -66,7 +66,17 @@ export async function init() {
     source,
     note,
     task,
-    scope: [auth.team_id, auth.user_id, channel, database, source, note, task].join(':'),
+    checkNote,
+    scope: [
+      auth.team_id,
+      auth.user_id,
+      channel,
+      database,
+      source,
+      note,
+      ...(checkNote ? [checkNote] : []),
+      task,
+    ].join(':'),
   };
 }
 export async function member(actor) {
@@ -90,15 +100,41 @@ export async function notionRequest(path, data, method = 'POST') {
   );
 }
 const notion = (id, data) => notionRequest('pages/' + id, data, data ? 'PATCH' : 'GET');
-export async function current() {
-  const [note, task] = await Promise.allSettled([notion(cfg.note), notion(cfg.task)]);
-  if (note.status === 'rejected') throw note.reason;
-  if (!matches(note.value, cfg.note, cfg)) return {};
+// Preserve both versions even if another page could not be read. Never
+// persist arbitrary rich text or accept a page from a different data source.
+function observation(page, expected) {
+  if (!matches(page, expected, cfg)) return null;
+  const pieces = page.properties?.결정?.rich_text;
+  const quote =
+    Array.isArray(pieces) && pieces.length === 1 && pieces[0]?.type === 'text'
+      ? pieces[0].plain_text
+      : null;
+  const confirmed = page.properties?.확정?.checkbox === true;
   return {
-    edited: note.value.last_edited_time,
-    withdrawn: note.value.properties?.확정?.checkbox !== true,
-    unavailable: task.status === 'rejected',
-    evidence: snapshot(note.value, task.value, cfg),
+    page: expected,
+    edited: page.last_edited_time,
+    confirmed,
+    decision:
+      confirmed &&
+      typeof quote === 'string' &&
+      /^[가-힣A-Za-z0-9 _-]{1,60} → (대기|진행|완료)$/.test(quote)
+        ? quote
+        : null,
+  };
+}
+export async function current() {
+  const reads = [notion(cfg.note), notion(cfg.task)];
+  if (cfg.checkNote) reads.push(notion(cfg.checkNote));
+  const [note, task, check] = await Promise.allSettled(reads);
+  const primary = matches(note.value, cfg.note, cfg) ? note.value : null;
+  return {
+    edited: primary?.last_edited_time,
+    withdrawn: primary?.properties?.확정?.checkbox !== true,
+    unavailable: [note, task, check].some((r) => r?.status === 'rejected'),
+    pair: check
+      ? [observation(primary, cfg.note), observation(check.value, cfg.checkNote)]
+      : undefined,
+    evidence: primary ? snapshot(primary, task.value, cfg) : undefined,
   };
 }
 export const update = (status) =>

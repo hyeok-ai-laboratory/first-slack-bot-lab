@@ -24,6 +24,8 @@ const channel = 'CLABONLY',
   app = 'ALABONLY',
   team = 'TLABONLY';
 const text = (plain_text) => [{ type: 'text', plain_text }];
+let comparison = '진행',
+  comparisonVersion = 1;
 let decision = '진행',
   noteVersion = 1,
   status = '대기',
@@ -122,11 +124,13 @@ const server = createServer(async (req, res) => {
     });
   if (url === '/data_sources/' + cfg.source + '/query') {
     const name = body.filter?.title.equals;
+    const results = [...tasks.values()].filter(
+      (p) => !name || p.properties.이름.title[0].plain_text === name,
+    );
+    if (!name && cfg.checkNote) results.push(page(cfg.note), page(cfg.checkNote));
     return send({
       has_more: false,
-      results: [...tasks.values()].filter(
-        (p) => !name || p.properties.이름.title[0].plain_text === name,
-      ),
+      results,
     });
   }
   if (
@@ -148,6 +152,20 @@ const server = createServer(async (req, res) => {
       return res.destroy();
     }
     return send(row);
+  }
+  if (cfg.checkNote && url === '/pages/' + cfg.checkNote) {
+    if (req.method !== 'GET' || fault === 'checkOffline') {
+      res.writeHead(503);
+      return res.end();
+    }
+    return send({
+      ...page(cfg.checkNote),
+      last_edited_time: new Date(1700000000000 + comparisonVersion * 1000).toISOString(),
+      properties: {
+        확정: { checkbox: comparison !== null },
+        결정: { rich_text: text('A → ' + comparison) },
+      },
+    });
   }
   if (url === '/pages/' + cfg.note && fault === 'offline') {
     res.writeHead(503);
@@ -187,6 +205,10 @@ const server = createServer(async (req, res) => {
       confirmed = true;
       shared = false;
       fault = undefined;
+    }
+    if ('comparison' in body) {
+      comparison = body.comparison;
+      comparisonVersion++;
     }
     if (body.revise) {
       decision = body.revise;
