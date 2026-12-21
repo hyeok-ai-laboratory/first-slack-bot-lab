@@ -127,6 +127,7 @@ test('실행기와 봇이 같은 설정을 검사하고 중복 키를 거부한�
   const lines = Object.entries({
     ...fixtureTarget,
     SLACK_TEAM: 'TLABONLY',
+    SLACK_TESTER: 'ULAB',
     SLACK_CHANNEL: 'CLABONLY',
     SLACK_APP_TOKEN: 'fake',
     SLACK_BOT_TOKEN: 'fake',
@@ -190,4 +191,13 @@ test('대조 회의록은 별도의 유효한 페이지 한 건만 지정할 수
     ...Object.values(fixtureTarget).map((v) => v.replaceAll('-', '').toUpperCase()),
   ])
     assert.throws(() => target({ ...fixtureTarget, NOTION_CHECK_NOTE: value }), /Check Notion/);
+});
+test('지정한 계정 이외의 멘션은 수신함에 넣지 않는다', () => {
+  const pinned = { ...cfg, tester: users[0] };
+  assert.equal(
+    parse({ ...root, event: { ...root.event, user: users[0] } }, pinned).actor,
+    users[0],
+  );
+  assert.equal(parse({ ...root, event: { ...root.event, user: users[1] } }, pinned), undefined);
+  assert(!allowed(channel, group, pinned, users[0]));
 });

@@ -17,6 +17,7 @@ export function parse(body, cfg) {
     typeof e.user !== 'string' ||
     !/^[UW][A-Z0-9]+$/.test(e.user) ||
     e.user === cfg.bot ||
+    ('tester' in cfg && e.user !== cfg.tester) ||
     typeof e.text !== 'string'
   )
     return;
@@ -92,7 +93,9 @@ export function allowed(c, m, cfg, user) {
     new Set(m.members).size === m.members.length &&
     m.members.includes(cfg.bot) &&
     m.members.includes(user) &&
-    m.members.length <= 7
+    ('tester' in cfg
+      ? m.members.length === 2 && cfg.tester !== cfg.bot && m.members.includes(cfg.tester)
+      : m.members.length <= 7)
   );
 }
 export function snapshot(note, task, cfg) {

@@ -56,6 +56,7 @@ export function readSettings(data) {
   }
   target(settings);
   if (
+    !/^[UW][A-Z0-9]+$/.test(settings.SLACK_TESTER) ||
     !/^T[A-Z0-9]+$/.test(settings.SLACK_TEAM) ||
     !/^[CG][A-Z0-9]+$/.test(settings.SLACK_CHANNEL) ||
     !settings.NOTION_TOKEN ||

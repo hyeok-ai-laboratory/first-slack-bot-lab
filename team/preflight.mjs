@@ -56,7 +56,7 @@ export async function inspect(raw, send = fetch, wait = delay) {
       !allowed(
         info.channel,
         members,
-        { channel, team: settings.SLACK_TEAM, bot: auth.user_id },
+        { channel, team: settings.SLACK_TEAM, bot: auth.user_id, tester: settings.SLACK_TESTER },
         auth.user_id,
       )
     )
