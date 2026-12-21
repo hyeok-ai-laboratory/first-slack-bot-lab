@@ -1,0 +1,153 @@
+import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import {
+  readFileSync,
+  existsSync,
+  statSync,
+  openSync,
+  closeSync,
+  mkdirSync,
+  writeFileSync,
+} from 'node:fs';
+import { resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { readSettings } from '../team/target.mjs';
+
+const action = process.argv[2];
+const mock = action === 'test';
+const root = resolve(process.env.TOAST_HOME || '.local');
+const project = mock ? 'toast-test-' + randomBytes(6).toString('hex') : 'toast-private';
+const env = {
+  ...process.env,
+  LAB_MOCK: mock ? '1' : '0',
+  TEAM_FILE: mock ? './team/schema.sql' : resolve(root, 'team.env'),
+};
+const capture = (command, args) => execFileSync(command, args, { env, encoding: 'utf8' }).trim();
+const head = capture('git', ['rev-parse', 'HEAD']);
+if (!mock) {
+  if (!['status', 'deploy', 'pause'].includes(action))
+    throw Error('test | status | deploy SHA | pause');
+  if (!process.env.TOAST_HOME || process.platform !== 'linux')
+    throw Error('Set TOAST_HOME on the Linux VM');
+  const passwordFile = resolve(root, 'toast-private.env');
+  for (const f of [passwordFile, env.TEAM_FILE]) {
+    if (!statSync(f).isFile() || statSync(f).mode & 0o077)
+      throw Error('Require private files (0600)');
+  }
+  env.LAB_PASSWORD = readFileSync(passwordFile, 'utf8')
+    .trim()
+    .match(/^LAB_PASSWORD=([a-f0-9]{64})$/)?.[1];
+  if (!env.LAB_PASSWORD) throw Error('Check database settings');
+  readSettings(readFileSync(env.TEAM_FILE, 'utf8'));
+} else env.LAB_PASSWORD = randomBytes(32).toString('hex');
+
+const base = [
+  'compose',
+  '--env-file',
+  mock ? (process.platform === 'win32' ? 'NUL' : '/dev/null') : resolve(root, 'toast-private.env'),
+  '-p',
+  project,
+  '-f',
+  'compose.yaml',
+];
+if (mock) base.push('-f', 'team/mock.yaml');
+const run = (...args) => execFileSync('docker', [...base, ...args], { env, stdio: 'inherit' });
+const query = (sql) =>
+  capture('docker', [
+    ...base,
+    'exec',
+    '-T',
+    'db',
+    'psql',
+    '-U',
+    'lab',
+    '-At',
+    '-v',
+    'ON_ERROR_STOP=1',
+    '-c',
+    sql,
+  ]);
+const health =
+  "select connected and boot=pg_postmaster_start_time() and observed>now()-interval '30 seconds' from socket_health";
+async function ready(mock, previous) {
+  for (let i = 0; i < 90; i++) {
+    await sleep(2000);
+    try {
+      if (
+        mock
+          ? capture('docker', [
+              ...base,
+              'exec',
+              '-T',
+              'fixture',
+              'node',
+              '-e',
+              "fetch('http://fixture:8080/control',{method:'POST',body:'{}'}).then(r=>r.json()).then(r=>console.log(r.connected))",
+            ]) === '1'
+          : query(health + ' where generation>' + previous) === 't'
+      )
+        return;
+    } catch {
+      /* wait for startup */
+    }
+  }
+  throw Error('Socket not ready');
+}
+if (action === 'status') {
+  run('ps');
+  console.log(
+    'release',
+    readFileSync(resolve(root, 'release'), 'utf8').trim(),
+    'connected',
+    query(health),
+    'active reservations',
+    query('select count(*) from reservations where active'),
+  );
+} else if (action === 'pause') run('stop', 'n8n');
+else {
+  if (capture('git', ['status', '--porcelain'])) throw Error('Require clean release');
+  console.log(project, head);
+  if (mock) {
+    try {
+      run('up', '-d');
+      await ready(true);
+      for (const file of ['check', 'task-check', 'schedule-check'])
+        run('exec', '-T', 'fixture', 'node', 'team/' + file + '.mjs', '1');
+    } finally {
+      run('down', '-v');
+    }
+    if (process.env.TOAST_HOME)
+      writeFileSync(resolve(root, 'verified-' + head), head, { mode: 0o600 });
+  } else {
+    if (process.argv[3] !== head || !existsSync(resolve(root, 'verified-' + head)))
+      throw Error('Test and pin the exact commit first');
+    const current = resolve(root, 'release');
+    if (existsSync(current)) {
+      run('stop', 'n8n');
+      const backup = resolve(root, 'backups');
+      mkdirSync(backup, { recursive: true, mode: 0o700 });
+      const fd = openSync(resolve(backup, Date.now() + '.dump'), 'wx', 0o600);
+      try {
+        execFileSync(
+          'docker',
+          [...base, 'exec', '-T', 'db', 'pg_dump', '-U', 'lab', '-Fc', 'lab'],
+          { env, stdio: ['ignore', fd, 'inherit'] },
+        );
+      } finally {
+        closeSync(fd);
+      }
+    }
+    run('up', '-d', '--wait', 'db');
+    const previous = query('select coalesce(max(generation),0) from socket_health');
+    if (!/^\d+$/.test(previous)) throw Error('Restore the existing lab database first');
+    try {
+      run('up', '-d', '--no-deps', '--force-recreate', 'n8n');
+      await ready(false, previous);
+      writeFileSync(current, head + '\n', { mode: 0o600 });
+      console.log('connected', head);
+    } catch (error) {
+      run('stop', 'n8n');
+      throw error;
+    }
+  }
+}
