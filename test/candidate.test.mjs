@@ -7,7 +7,7 @@ const row = (path, mode = '100644') => mode + ' blob ' + oid + '\t' + path + '\0
 const valid = files.map((path) => row(path)).join('');
 
 test('결합 트리 값이 달라지거나 충돌 정보가 붙으면 중단', () => {
-  const tree = 'd0fd0aeb5cce5f6fcaa7c334d5483f592da45cdc';
+  const tree = '57840abdd4895710a65c6759f724d063170df4eb';
   assert.equal(checkedTree(tree + '\n'), tree);
   for (const value of [oid + '\n', tree + '\nconflict\n', ''])
     assert.throws(() => checkedTree(value));
