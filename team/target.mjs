@@ -56,6 +56,7 @@ export function readSettings(data) {
   }
   target(settings);
   if (
+    !/^T[A-Z0-9]+$/.test(settings.SLACK_TEAM) ||
     !/^[CG][A-Z0-9]+$/.test(settings.SLACK_CHANNEL) ||
     !settings.NOTION_TOKEN ||
     !settings.SLACK_BOT_TOKEN ||
@@ -63,4 +64,14 @@ export function readSettings(data) {
   )
     throw Error('Check team.env');
   return settings;
+}
+
+export function expectedBot(auth, settings) {
+  return (
+    auth?.ok === true &&
+    auth.team_id === settings.SLACK_TEAM &&
+    /^T[A-Z0-9]+$/.test(auth.team_id) &&
+    /^B[A-Z0-9]+$/.test(auth.bot_id) &&
+    /^[UW][A-Z0-9]+$/.test(auth.user_id)
+  );
 }

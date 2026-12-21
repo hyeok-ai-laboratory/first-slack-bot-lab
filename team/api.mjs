@@ -1,8 +1,8 @@
 import { linkFor, queryFor, checkedStatus } from './progress.mjs';
-import { fixtureTarget, target, readSettings, matches } from './target.mjs';
+import { expectedBot, fixtureTarget, target, readSettings, matches } from './target.mjs';
 import pg from 'pg';
 import { readFileSync } from 'node:fs';
-import { allowed, snapshot } from './policy.mjs';
+import { allowed, privateChannel, snapshot } from './policy.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 const env = process.env;
 export const mock = env.LAB_MOCK === '1';
@@ -59,6 +59,7 @@ export async function init() {
   if (guardWrites)
     await pool.query(readFileSync(new URL('./write-control.sql', import.meta.url), 'utf8'));
   const auth = await slack('auth.test');
+  if (!mock && !expectedBot(auth, secret)) throw Error('Unexpected Slack workspace or bot');
   if (!auth.user_id || !auth.team_id) throw Error('Slack identity missing');
   cfg = {
     team: auth.team_id,
@@ -81,14 +82,14 @@ export async function init() {
       task,
     ].join(':'),
   };
+  if (!mock && !(await member(cfg.bot))) throw Error('Test channel unavailable');
   if (guardWrites) await pool.query('select public.bind_approval_scope($1)', [cfg.scope]);
 }
 export async function member(actor) {
   const data = { channel: cfg.channel };
-  const [info, m] = await Promise.all([
-    slack('conversations.info', data),
-    slack('conversations.members', { ...data, limit: 100 }),
-  ]);
+  const info = await slack('conversations.info', data);
+  if (!privateChannel(info.channel, cfg)) return false;
+  const m = await slack('conversations.members', { ...data, limit: 100 });
   return allowed(info.channel, m, cfg, actor);
 }
 let next = 0;

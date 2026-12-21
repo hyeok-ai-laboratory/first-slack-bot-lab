@@ -126,6 +126,7 @@ test('격리 대상의 설정 누락, 중복, 잘못된 하이픈을 시작 전�
 test('실행기와 봇이 같은 설정을 검사하고 중복 키를 거부한다', () => {
   const lines = Object.entries({
     ...fixtureTarget,
+    SLACK_TEAM: 'TLABONLY',
     SLACK_CHANNEL: 'CLABONLY',
     SLACK_APP_TOKEN: 'fake',
     SLACK_BOT_TOKEN: 'fake',

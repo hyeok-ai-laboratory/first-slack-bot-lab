@@ -29,6 +29,7 @@ Notion에 팀 자료와 분리한 테스트 DB를 준비한다. 회의록 연동
 ```dotenv
 SLACK_APP_TOKEN=
 SLACK_BOT_TOKEN=
+SLACK_TEAM=
 SLACK_CHANNEL=
 NOTION_TOKEN=
 NOTION_DATABASE=
@@ -36,6 +37,14 @@ NOTION_DATA_SOURCE=
 NOTION_NOTE=
 NOTION_TASK=
 ```
+
+### 연결 전 읽기 검사
+
+`SLACK_TEAM`에 승인한 테스트 워크스페이스 ID를 고정한다. 기존 설정도 기동 전에 이 값을 추가해야 한다. 인증 응답에서 값을 자동 등록하지 않는다. `SLACK_CHANNEL`은 그 워크스페이스에서 새로 만든 비공개 테스트 채널 하나로 제한한다.
+
+`node team/preflight.mjs`는 설정을 읽고 Slack 봇의 워크스페이스, 채널의 비공개 여부와 구성원, 지정한 Notion 데이터 소스와 회의록·업무를 순서대로 확인한다. Slack 인증 확인만 POST를 사용하고 나머지는 GET으로 고정한다. 앱 소켓, 메시지 전송, 목록 전체 검색, 쓰기, 모델 호출은 실행하지 않는다. 오류와 리다이렉트는 재시도하지 않는다.
+
+출력의 stage가 settings이면 설정, workspace이면 봇 인증과 팀, channel이면 채널과 구성원, source이면 데이터 소스와 속성, pages이면 지정 페이지와 확정 근거, comparison이면 추가 회의록을 확인한다. readable은 해당 시점의 읽기 검사만 통과했다는 뜻이다. 앱 토큰의 소켓 연결, 발송·편집 권한, 배포 비용은 별도 확인이 필요하다. 실제 기동 때도 소켓을 열기 전에 봇과 팀, 채널을 다시 확인한다.
 
 `node team/lab.mjs live`로 전용 Compose 프로젝트를 시작한다. 필수값 누락, 중복 설정 키, 형식 오류나 중복된 대상 ID는 시작 전에 거부한다. 이 명령은 외부 메시지 발송을 활성화한다. 최초 설치에서는 승인 쓰기를 중지한다. 재시작은 기존 전환 상태를 보존한다. `node team/lab.mjs live-logs`로 활성화 상태를 확인하고 `node team/lab.mjs stop-live`로 볼륨을 보존하며 중단한다. PC와 Docker가 실행 중이어야 한다. 자동 재시작 시 워크플로를 다시 가져온다. 로컬 비밀번호 파일과 볼륨을 한 쌍으로 보관한다.
 

@@ -60,7 +60,7 @@ export function parse(body, cfg) {
   }
 }
 
-export function allowed(c, m, cfg, user) {
+export function privateChannel(c, cfg) {
   if (
     c?.id !== cfg.channel ||
     c.context_team_id !== cfg.team ||
@@ -79,9 +79,17 @@ export function allowed(c, m, cfg, user) {
     c.pending_shared?.length
   )
     return false;
+  return true;
+}
+export function allowed(c, m, cfg, user) {
   return (
+    privateChannel(c, cfg) &&
+    !!m &&
     !m.response_metadata?.next_cursor &&
     Array.isArray(m.members) &&
+    m.members.length > 1 &&
+    m.members.every((id) => typeof id === 'string' && /^[UW][A-Z0-9]+$/.test(id)) &&
+    new Set(m.members).size === m.members.length &&
     m.members.includes(cfg.bot) &&
     m.members.includes(user) &&
     m.members.length <= 7
