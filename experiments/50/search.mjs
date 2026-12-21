@@ -43,6 +43,10 @@ export async function ask({ pool, engine }, request, query, load = () => index) 
     keys(request),
   );
   if (!bound) return false;
+  return matchQuestion({ pool, engine }, bound, query, load);
+}
+
+export async function matchQuestion({ pool, engine }, bound, query, load = () => index) {
   const { rows: notes } = await pool.query(
     `
    select n.id,n.revision,n.decision from lab16.citable n cross join lab16.sync s
@@ -54,9 +58,9 @@ export async function ask({ pool, engine }, request, query, load = () => index) 
   if (!match) return false;
   const result = await pool.query(
     `update lab50.question q set matched=true from lab16.sync s
-    where q.event_id=$1 and s.ticket=q.ticket and s.state='ready'
+    where q.event_id=$1 and s.ticket=q.ticket and s.state='ready' and not q.matched and q.ticket=$5
       and q.source=$2 and q.revision=$3 and q.quote=$4`,
-    [bound.event_id, match.id, match.revision, match.decision],
+    [bound.event_id, match.id, match.revision, match.decision, bound.ticket],
   );
   return result.rowCount === 1;
 }

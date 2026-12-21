@@ -1,0 +1,53 @@
+{
+  "name": "접수된 회의록 조회의 후속 검색 연결",
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "nodes": [
+    {
+      "id": "start",
+      "name": "가상 수신함의 후속 질문 확인 시작",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "candidates",
+      "name": "최초 접수와 현재 문서 대조 후 새 질문만 등록",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [300, 0],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "select lab154.bind_questions() as registered",
+        "options": {}
+      }
+    },
+    {
+      "id": "note",
+      "name": "원문과 사용자 정보 비공개",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [0, -210],
+      "parameters": {
+        "width": 600,
+        "height": 150,
+        "content": "### 로컬 가상 발송 전용\n확인된 조회의 후속 질문만 최대 50건 등록하고 건수만 반환합니다. 등록 후 별도로 벡터 검색과 발송 직전 검증이 필요합니다."
+      }
+    }
+  ],
+  "connections": {
+    "가상 수신함의 후속 질문 확인 시작": {
+      "main": [
+        [
+          {
+            "node": "최초 접수와 현재 문서 대조 후 새 질문만 등록",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
