@@ -19,7 +19,8 @@ const idle = changing || process.argv[2] === 'idle';
 const known = idle || prefixed || reboot || alerts || process.argv[2] === 'known';
 const late = known || process.argv[2] === 'claimed';
 const runtime = late || process.argv[2] === 'runtime';
-const six = process.argv[2] === 'six';
+const choices = process.argv[2] === 'choices';
+const six = choices || process.argv[2] === 'six';
 const batch = six || process.argv[2] === 'batch';
 const notice = process.argv[2] === 'notice';
 const proposal = notice || process.argv[2] === 'proposal';
@@ -49,7 +50,7 @@ await isolated(async (lab) => {
     server = inject(server);
   }
   if (late) server = (await import('../172/install.mjs')).inject(server);
-  if (proposal) {
+  if (proposal || choices) {
     const stamp = "ts: '1700000001.000001'";
     assert.equal(server.split(stamp).length, 2);
     server = server.replace(stamp, "ts: (Date.now()/1000).toFixed(3)+'000'");
@@ -125,6 +126,11 @@ await isolated(async (lab) => {
     await pool.query(read('experiments/154/bind.sql'));
     await pool.query('create table lab156_decision(event_id text, allowed boolean not null)');
     await pool.query(read('experiments/158/notice.sql'));
+    if (choices) {
+      const { check } = await import('../189/check.mjs');
+      await check({ pool, control });
+      return;
+    }
     if (beforePrefix) {
       const { baseline } = await import('../179/prefix.mjs');
       await baseline({ home, control, pool, send, receipt });
