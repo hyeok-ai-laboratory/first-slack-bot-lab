@@ -87,3 +87,28 @@ export function eventTime(e) {
     return null;
   return (time / 1000).toFixed(3) + '000';
 }
+
+// Classify at the caller, before a mock or service base URL is added.
+export function slackPurpose(method) {
+  if (method === 'chat.postMessage') return 'post';
+  if (
+    ['auth.test', 'apps.connections.open', 'conversations.info', 'conversations.members'].includes(
+      method,
+    )
+  )
+    return 'read';
+  throw Error('Unknown Slack request');
+}
+export function notionPurpose(method, path, source) {
+  if (
+    method === 'GET' ||
+    (method === 'POST' && source && path === 'data_sources/' + source + '/query')
+  )
+    return 'read';
+  if (
+    (method === 'POST' && path === 'pages') ||
+    (method === 'PATCH' && /^pages\/[a-fA-F0-9-]+$/.test(path))
+  )
+    return 'write';
+  throw Error('Unknown Notion request');
+}
