@@ -21,6 +21,7 @@ test(
     const { channel } = fixtures();
     let more = false;
     const posts = [];
+    const threads = [];
     const text = (plain_text) => [{ type: 'text', plain_text }];
     const rows = [];
     t.mock.method(globalThis, 'fetch', async (url, opts) => {
@@ -36,9 +37,10 @@ test(
           return ok({ members: ['ULABBOT', 'ULABUSER'] });
         case '/chat.postMessage': {
           const p = JSON.parse(opts.body);
-          assert.equal(p.channel, 'CLABONLY');
+          assert.equal(p.channel, channel.id);
+          threads.push(p.thread_ts);
           posts.push(p.text);
-          return ok({ ts: '1700000001.000001' });
+          return ok({ channel: channel.id, ts: String(1700000000 + posts.length) + '.000001' });
         }
         case '/data_sources/' + api.cfg.source:
           return ok({
@@ -84,6 +86,8 @@ test(
           }
           await prepare('ok');
           assert(await respond('ok'));
+          assert.equal(await respond('ok'), false);
+          assert.deepEqual(threads, ['ok']);
           assert.match(posts[0], /총 5건.*대기 3건 · 진행 1건 · 완료 1건.*항목3.*외 1건/s);
           assert.equal(posts[0].match(/https:\/\/www.notion.so\//g).length, 3);
           assert.doesNotMatch(posts[0], /항목4|not-for-output/);
@@ -117,6 +121,14 @@ test(
           assert(await respond('done'));
           assert.match(posts.at(-1), /완료 5건.*미완료 업무가 없습니다/s);
           assert.doesNotMatch(posts.at(-1), /항목|notion\.so/);
+          assert.deepEqual(threads, ['ok', 'unconfirmed', 'partial', 'duplicate', 'done']);
+          const receipts = await pool.query(
+            'select thread from inbox where sent is not null order by response_ts',
+          );
+          assert.deepEqual(
+            receipts.rows.map((row) => row.thread),
+            threads,
+          );
           assert.equal((await pool.query('select 1 from task_requests')).rowCount, 0);
         } finally {
           await api.pool.end();
