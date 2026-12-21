@@ -50,6 +50,10 @@ async function checkPair(db, pair, unavailable) {
   if (pair[0].decision !== pair[1].decision) return 'conflict';
 }
 
+async function scheduledAccess() {
+  return !cfg.tester || member(cfg.tester).catch(() => false);
+}
+
 // Caller holds the same session lock as approval and dispatch.
 async function collect(db, scheduled = false) {
   const key = cfg.scope;
@@ -100,6 +104,8 @@ async function collect(db, scheduled = false) {
     }
   }
   if (rowCount && outcome === 'ready') outcome = 'interrupted';
+  // A valid document is not a healthy scheduled sample if access changed during the read.
+  if (scheduled && outcome === 'ready' && !(await scheduledAccess())) outcome = 'audience';
   if (outcome !== 'ready') await invalidate(db, key);
   else
     await db.query(
@@ -128,7 +134,7 @@ export async function scheduledCollection() {
   const db = await pool.connect();
   try {
     await db.query('select pg_advisory_lock(203006)');
-    if (cfg.tester && !(await member(cfg.tester).catch(() => false))) {
+    if (!(await scheduledAccess())) {
       await db.query(
         `insert into note_sync(scope,checked,outcome,scheduled_at,scheduled_result)
         values($1,now(),'audience',now(),'audience')
