@@ -7,7 +7,16 @@ create table lab54.binding (
   note text not null,
   edited text not null,
   source text not null,
-  revision integer not null
+  revision integer not null,
+  style text not null default 'legacy' check(style in ('legacy','single','paired')),
+  other_note text,
+  other_edited text,
+  other_revision integer,
+  check (case when style='paired' then
+    other_note is not null and other_note<>note and other_note ~ '^[0-9a-f]{32}$'
+    and other_edited is not null and other_edited<>'' and other_revision is not null
+    and other_revision>0 and source='A'
+  else other_note is null and other_edited is null and other_revision is null end)
 );
 create view lab54.candidates as
   select e.id
@@ -22,7 +31,19 @@ create view lab54.candidates as
     and p.snapshot->>'name'=a.source
     and e.reply_snapshot->>'noteTime'=b.edited and e.reply_snapshot->>'quote'=a.quote
     and e.reply_snapshot->>'name'=a.source
-    and e.reply='확정 회의록 “'||a.quote||'” · https://www.notion.so/'||b.note
+    and case when b.style='paired' then
+      p.snapshot->>'checkTime'=b.other_edited and e.reply_snapshot->>'checkTime'=b.other_edited
+      and exists(select 1 from lab16.citable n
+        where n.id='B' and n.revision=b.other_revision and n.decision=a.quote)
+    else not (p.snapshot ? 'checkTime' or e.reply_snapshot ? 'checkTime') end
+    and e.reply='확정 회의록 “'||a.quote||'” · https://www.notion.so/'||b.note||
+      case when b.style='legacy' then '' else
+        ' · '||b.edited||
+        case when b.style='paired' then
+          E'\n일치한 대조 회의록 · https://www.notion.so/'||b.other_note||' · '||b.other_edited
+        else '' end||
+        E'\n변경 사유 미확인 · 결정 내용만 확인했습니다.'
+      end
     and ((p.state in ('pending','unchanged') and e.reply_snapshot=p.snapshot
             and p.created>clock_timestamp()-interval '30 minutes')
       or (p.state='applied' and e.reply_snapshot->>'before'=p.snapshot->>'after'));
