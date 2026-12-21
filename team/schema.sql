@@ -229,3 +229,10 @@ $$;
 create or replace trigger note_transition after update of outcome on note_sync
   for each row when (new.outcome in ('ready','unavailable'))
   execute function queue_note_transition();
+
+-- In paired mode a partial read must not erase a newer withdrawal or conflict.
+create table if not exists note_guard (
+ scope text not null, page text not null, edited timestamptz not null,
+ decision text, conflicted boolean not null default false,
+ primary key(scope,page)
+);

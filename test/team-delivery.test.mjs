@@ -19,6 +19,12 @@ test(
     const cfg = target(fixtureTarget);
     const { channel } = fixtures();
     const posts = [];
+    const checkId = 'ffffffffffff4fff8fffffffffffffff';
+    let checkTime = '2030-02-01T00:00:00.000Z',
+      checkQuote = 'A → 진행',
+      checkConfirmed = true,
+      checkFailure = false,
+      foreign = false;
     const goodReceipt = { channel: channel.id, ts: '1700000000.000002' };
     let receipt = goodReceipt;
     let denied = false;
@@ -93,6 +99,19 @@ test(
           posts.push(JSON.parse(opts.body).text);
           if (drop) throw Error('lost reply');
           return ok(receipt);
+        case '/pages/' + checkId:
+          assert.equal(opts.method, 'GET');
+          if (checkFailure) throw Error('mock offline');
+          if (foreign) parent.database_id = cfg.source;
+          return ok({
+            ...page,
+            id: checkId,
+            last_edited_time: checkTime,
+            properties: {
+              확정: { checkbox: checkConfirmed },
+              결정: { rich_text: checkQuote ? text(checkQuote) : [] },
+            },
+          });
         case '/pages/' + cfg.note:
           if (offline) throw Error('mock offline');
           return ok({
@@ -528,6 +547,78 @@ test(
                 posts.slice(count).map((s) => s.split(' ')[0]),
                 ['이', '이', '긴급', '긴급', '긴급', '복구', '긴급', '회의록'],
               );
+            },
+          );
+          await t.test(
+            '대조 문서 누락과 철회, 재기동, 동일 버전의 충돌은 기존 승인과 인용을 막는다',
+            async () => {
+              const single = api.cfg.scope;
+              fixtureTarget.NOTION_CHECK_NOTE = checkId;
+              t.after(() => {
+                delete fixtureTarget.NOTION_CHECK_NOTE;
+              });
+              await api.init();
+              assert.notEqual(single, api.cfg.scope);
+              assert(api.cfg.scope.endsWith(':' + cfg.task));
+              decision = '진행';
+              confirmed = true;
+              noteTime = checkTime;
+              assert(await scheduledCollection());
+              await event('EvPair', 'pair', 'preview');
+              assert(await respond('EvPair'));
+              assert(posts.at(-1).includes(cfg.note) && posts.at(-1).includes(checkId));
+              await event('EvPairedWhy', 'pair', 'why');
+              const n = posts.length;
+              checkTime = '2030-02-02T00:00:00.000Z';
+              checkQuote = 'A → 완료';
+              assert.equal(await respond('EvPairedWhy'), false);
+              assert.equal(posts.length, n);
+              await event('EvPairedApproval', 'pair', 'approve');
+              assert(await respond('EvPairedApproval'));
+              assert.match(posts.at(-1), /종료된 제안/);
+              checkQuote = 'A → 진행';
+              assert.equal(await scheduledCollection(), false);
+              await reboot();
+              assert.equal(await scheduledCollection(), false);
+              checkTime = '2030-02-03T00:00:00.000Z';
+              assert(await scheduledCollection());
+              offline = true;
+              checkConfirmed = false;
+              checkQuote = null;
+              checkTime = '2030-02-04T00:00:00.000Z';
+              assert.equal(await scheduledCollection(), false);
+              offline = false;
+              checkConfirmed = true;
+              checkQuote = 'A → 진행';
+              await reboot();
+              for (const day of ['03', '04']) {
+                checkTime = '2030-02-' + day + 'T00:00:00.000Z';
+                assert.equal(await scheduledCollection(), false);
+              }
+              checkTime = '2030-02-05T00:00:00.000Z';
+              foreign = true;
+              assert.equal(await scheduledCollection(), false);
+              foreign = false;
+              checkFailure = true;
+              assert.equal(await scheduledCollection(), false);
+              checkFailure = false;
+              checkQuote = 'B → 진행';
+              assert.equal(await scheduledCollection(), false);
+              checkQuote = 'A → 진행';
+              checkTime = '2030-02-06T00:00:00.000Z';
+              assert(await scheduledCollection());
+              await event('EvWaitingPair', 'different', 'preview');
+              checkTime = '2030-02-07T00:00:00.000Z';
+              assert.equal(await respond('EvWaitingPair'), false);
+              checkFailure = true;
+              confirmed = false;
+              noteTime = '2030-02-08T00:00:00.000Z';
+              assert.equal(await scheduledCollection(), false);
+              checkFailure = false;
+              confirmed = true;
+              assert.equal(await scheduledCollection(), false);
+              noteTime = '2030-02-09T00:00:00.000Z';
+              assert(await scheduledCollection());
             },
           );
           assert.equal(writes, 0);

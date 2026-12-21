@@ -27,6 +27,7 @@ async function read(name) {
     const key = id(p.id);
     if (!matches(p, key, cfg)) throw Error('Invalid parent');
     if (key === cfg.note) continue;
+    if (key === cfg.checkNote) continue;
     const props = p.properties;
     const title = plain(props.이름?.title),
       status = plain(props.상태?.rich_text);
