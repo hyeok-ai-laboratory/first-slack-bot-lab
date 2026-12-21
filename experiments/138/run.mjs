@@ -39,6 +39,7 @@ export function run(experiment) {
         '173/window.sql',
       ],
     };
+    dependencies[202] = [...dependencies[173], '173/receiver.mjs', '202/observe.mjs'];
     for (const path of [...dependencies[experiment], experiment + '/receiver.mjs'])
       add(path, readFileSync(new URL('../' + path, import.meta.url)));
     execFileSync('npm', ['ci', '--ignore-scripts', '--offline', '--no-audit', '--no-fund'], opts);
