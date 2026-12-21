@@ -3,16 +3,17 @@ import { randomBytes } from 'node:crypto';
 import { writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
-export async function importFlow({ home, config, pool }, input, id) {
+export async function importFlow({ home, config, pool }, input, id, role = 'workflow') {
+  assert.ok(role === 'workflow' || role === 'retry_worker');
   const flow = structuredClone(input);
   const password = randomBytes(24).toString('hex');
-  await pool.query("alter role workflow password '" + password + "'");
+  await pool.query('alter role ' + role + " password '" + password + "'");
   const { host, port, database } = config;
   const credential = {
-    id: 'LabTemporaryPg',
-    name: 'Temporary lab',
+    id: role === 'workflow' ? 'LabTemporaryPg' : 'LabTemporaryRetry',
+    name: role === 'workflow' ? 'Temporary lab' : 'Temporary retry',
     type: 'postgres',
-    data: { host, port, database, user: 'workflow', password, ssl: 'disable' },
+    data: { host, port, database, user: role, password, ssl: 'disable' },
   };
   const nodes = flow.nodes.filter((n) => n.type === 'n8n-nodes-base.postgres');
   assert.equal(flow.active, false);
