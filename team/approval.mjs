@@ -7,7 +7,98 @@ const uncertain =
   '반영 여부 미확인 — 중복 변경을 막기 위해 재시도하지 않았습니다. 같은 스레드에서 봇을 멘션해 결과를 요청하세요.';
 // Responses derived from a page must still match when delivered or retried.
 const scoped = (text, snapshot) => ({ text, snapshot });
+function validTime(time) {
+  return (
+    typeof time === 'string' &&
+    /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{3})?Z$/.test(time) &&
+    Number.isFinite(Date.parse(time)) &&
+    new Date(time).toISOString() === time.replace(/(:\d\d)Z$/, '$1.000Z')
+  );
+}
+// Caller holds the same session lock as approval and dispatch.
+async function collect(db, scheduled = false) {
+  const key = cfg.scope;
+  // If the worker died mid-read, invalidate earlier proposals before recovering.
+  const { rowCount } = await db.query(
+    "select 1 from note_sync where scope=$1 and outcome='reading'",
+    [key],
+  );
+
+  await db.query(
+    `insert into note_sync(scope,checked,outcome) values($1,now(),'reading')
+    on conflict(scope) do update set checked=now(),outcome='reading'`,
+    [key],
+  );
+  const {
+    edited,
+    withdrawn,
+    unavailable,
+    evidence: s,
+  } = await current().catch(() => ({ unavailable: true }));
+  let outcome = unavailable ? 'unavailable' : 'invalid';
+  if (validTime(edited)) {
+    // Keep the note watermark even when the other page was unavailable.
+    const {
+      rows: [latest],
+    } = await db.query(
+      `update note_sync set
+      withdrawn=case when newest is null or newest<$2 then $3 else withdrawn or $3 end,
+      newest=greatest(newest,$2)
+      where scope=$1 and (newest is null or newest<=$2) returning withdrawn`,
+      [key, edited, withdrawn],
+    );
+    if (!latest) outcome = 'older';
+    else if (latest.withdrawn) outcome = 'withdrawn';
+    else if (s) {
+      const {
+        rows: [version],
+      } = await db.query(
+        `insert into note_history(scope,edited,decision) values($1,$2,$3)
+        on conflict(scope,edited) do update set conflicted=note_history.conflicted or note_history.decision<>excluded.decision
+        returning conflicted`,
+        [key, edited, s.quote],
+      );
+      outcome = version.conflicted ? 'conflict' : 'ready';
+    }
+  }
+  if (rowCount && outcome === 'ready') outcome = 'interrupted';
+  if (outcome !== 'ready') await invalidate(db, key);
+  else
+    await db.query(
+      `update proposal set state='stale' where scope=$1 and state in ('pending','unchanged')
+    and snapshot is distinct from $2::jsonb`,
+      [key, s],
+    );
+  await db.query(
+    `update note_sync set checked=now(),outcome=$2,
+    scheduled_at=case when $3 then now() else scheduled_at end,
+    scheduled_result=case when $3 then $2 else scheduled_result end where scope=$1`,
+    [key, outcome, scheduled],
+  );
+  // A decision may have loaded a pending row before detecting the interrupted read.
+  if (outcome === 'ready') return s;
+}
+async function invalidate(db, key) {
+  await db.query(
+    "update proposal set state='stale' where scope=$1 and state in ('pending','unchanged')",
+    [key],
+  );
+}
+export async function scheduledCollection() {
+  if (!cfg) throw Error('Receiver not initialized');
+  const db = await pool.connect();
+  try {
+    await db.query('select pg_advisory_lock(203006)');
+    return Boolean(await collect(db, true));
+  } finally {
+    db.release(true);
+  }
+}
+
 async function decide(db, e) {
+  if (e.intent === 'collect')
+    return (await collect(db)) ? '요청 시점에 확정 회의록 수집 완료. 업무 변경 없음.' : unknown;
+
   const key = [cfg.scope, e.thread];
   const {
     rows: [p],
@@ -24,8 +115,8 @@ async function decide(db, e) {
     return '반려했습니다. 업무 변경 없음.';
   }
   if (p && ['rejected', 'stale', 'held', 'revision_requested', 'reissued'].includes(p.state))
-    return '종료된 제안입니다. 새 멘션으로 다시 확인하세요.';
-  const s = await current();
+    return '종료된 제안으로 처리를 중단했습니다. 새 멘션으로 다시 확인하세요.';
+  const s = await collect(db);
   if (!p) {
     if (!s) return unknown;
     const {
@@ -124,7 +215,7 @@ async function decide(db, e) {
   }
   let actual;
   try {
-    actual = await current();
+    actual = await collect(db);
   } catch {
     return uncertain;
   }
@@ -189,7 +280,7 @@ export async function processEvent(id) {
 async function stillCurrent(db, e) {
   const s = e.reply_snapshot;
   if (s.tasks) return (await taskCurrent(db, e, s)) && (await member(e.actor));
-  if (!isDeepStrictEqual(s, await current()) || !(await member(e.actor))) return false;
+  if (!isDeepStrictEqual(s, await collect(db)) || !(await member(e.actor))) return false;
   const {
     rows: [p],
   } = await db.query(

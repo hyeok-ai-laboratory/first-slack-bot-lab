@@ -31,7 +31,10 @@ export function parse(body, cfg) {
   const cmd = e.text.slice(prefix.length).trim();
   const intent = new Map(
     thread === e.ts
-      ? [['회의록 반영해줘', 'preview']]
+      ? [
+          ['회의록 반영해줘', 'preview'],
+          ['회의록 수집', 'collect'],
+        ]
       : [
           ['승인', 'approve'],
           ['반려', 'reject'],

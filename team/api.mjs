@@ -1,4 +1,4 @@
-import { fixtureTarget, target, readSettings } from './target.mjs';
+import { fixtureTarget, target, readSettings, matches } from './target.mjs';
 import pg from 'pg';
 import { readFileSync } from 'node:fs';
 import { allowed, snapshot } from './policy.mjs';
@@ -90,7 +90,15 @@ export async function notionRequest(path, data, method = 'POST') {
 }
 const notion = (id, data) => notionRequest('pages/' + id, data, data ? 'PATCH' : 'GET');
 export async function current() {
-  return snapshot(...(await Promise.all([notion(cfg.note), notion(cfg.task)])), cfg);
+  const [note, task] = await Promise.allSettled([notion(cfg.note), notion(cfg.task)]);
+  if (note.status === 'rejected') throw note.reason;
+  if (!matches(note.value, cfg.note, cfg)) return {};
+  return {
+    edited: note.value.last_edited_time,
+    withdrawn: note.value.properties?.확정?.checkbox !== true,
+    unavailable: task.status === 'rejected',
+    evidence: snapshot(note.value, task.value, cfg),
+  };
 }
 export const update = (status) =>
   notion(cfg.task, {

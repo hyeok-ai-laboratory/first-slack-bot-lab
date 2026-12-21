@@ -15,7 +15,7 @@ test(
       else process.env.LAB_MOCK = saved;
     });
     const api = await import('../team/api.mjs');
-    const { processEvent, respond } = await import('../team/approval.mjs');
+    const { processEvent, respond, scheduledCollection } = await import('../team/approval.mjs');
     const cfg = target(fixtureTarget);
     const { channel } = fixtures();
     const posts = [];
@@ -24,6 +24,9 @@ test(
       drop = false,
       withdrawOnRead = false,
       moved = false,
+      confirmed = true,
+      offline = false,
+      failTask = false,
       writes = 0;
     const text = (plain_text) => [{ type: 'text', plain_text }];
     t.mock.method(globalThis, 'fetch', async (url, opts) => {
@@ -54,14 +57,19 @@ test(
           if (drop) throw Error('lost reply');
           return ok({ ts: '1700000000.000002' });
         case '/pages/' + cfg.note:
+          if (offline) throw Error('mock offline');
           return ok({
             ...page,
             id: cfg.note,
             last_edited_time: noteTime,
-            properties: { 확정: { checkbox: true }, 결정: { rich_text: text('A → ' + decision) } },
+            properties: {
+              확정: { checkbox: confirmed },
+              결정: { rich_text: text('A → ' + decision) },
+            },
           });
         case '/pages/' + cfg.task:
           if (opts.method === 'PATCH') writes++;
+          if (failTask) throw Error('task offline');
           if (withdrawOnRead) channel.is_private = false;
           if (moved) parent.database_id = cfg.source;
           return ok({
@@ -135,7 +143,8 @@ test(
           moved = false;
           await event('EvApprove', 'a', 'approve');
           await respond('EvApprove');
-          assert.match(posts.at(-1), /제안이 전달된 다음/);
+          assert.match(posts.at(-1), /종료/);
+          assert.equal(writes, 0);
           await t.test(
             '권한 상실과 만료, 원문 변경을 구분하고 재시작 뒤에도 재생하지 않는다',
             async () => {
@@ -155,6 +164,12 @@ test(
               await respond('EvChange');
               decision = '진행';
               await reboot();
+              assert.equal(await scheduledCollection(), false);
+              assert.equal(
+                (await pool.query('select conflicted from note_history')).rows[0].conflicted,
+                true,
+              );
+              noteTime = '2030-01-01T01:00:00.000Z';
               for (const id of ['EvPrivate', 'EvExpiry', 'EvChange']) {
                 await respond(id);
                 const result = await pool.query(
@@ -164,6 +179,41 @@ test(
                 assert.equal(result.rowCount, 1);
               }
               assert.equal(posts.length, count);
+            },
+          );
+          await t.test(
+            '정기 수집의 경합, 중단, API 장애와 버전 역행 뒤에는 예전 승인으로 쓰지 않는다',
+            async () => {
+              const count = posts.length;
+              assert.deepEqual(
+                await Promise.all(Array.from({ length: 6 }, () => scheduledCollection())),
+                Array(6).fill(true),
+              );
+              assert.equal(posts.length, count);
+              assert.equal((await pool.query('select * from note_history')).rowCount, 2);
+              for (const reason of ['older', 'unavailable', 'reading']) {
+                await event('preview' + reason, reason, 'preview');
+                await respond('preview' + reason);
+                assert.match(posts.at(-1), /대기 → 진행/);
+                if (reason === 'reading')
+                  await pool.query("update note_sync set outcome='reading'");
+                else {
+                  offline = reason === 'unavailable';
+                  if (!offline) noteTime = '2029-12-31T00:00:00.000Z';
+                  assert.equal(await scheduledCollection(), false);
+                  assert.equal(
+                    (await pool.query('select scheduled_result from note_sync')).rows[0]
+                      .scheduled_result,
+                    reason,
+                  );
+                  offline = false;
+                  noteTime = '2030-01-01T01:00:00.000Z';
+                }
+                await event('approve' + reason, reason, 'approve');
+                await respond('approve' + reason);
+                assert.match(posts.at(-1), /중단/);
+                assert.equal(writes, 0);
+              }
             },
           );
           await event('EvNext', 'b', 'preview');
@@ -185,10 +235,14 @@ test(
                 assert.match(posts.at(-1), pattern);
               };
               await pool.query(
-                "insert into proposal(scope,thread,actor,snapshot,state) values($1,'other','ULAB2','{}','pending')",
+                "insert into proposal(scope,thread,actor,snapshot,state) values($1,'other','ULAB2',(select snapshot from proposal where thread='b'),'pending')",
                 [api.cfg.scope],
               );
               await check('EvHold', 'b', 'hold', /보류했습니다/);
+              assert.equal(
+                (await pool.query("select state from proposal where thread='other'")).rows[0].state,
+                'pending',
+              );
               await check('EvCopy', 'parallel', 'approve', /종료/);
               await check('EvDelayed', '1700000000.000001', 'preview', /이전 요청/);
               await check('EvRetry', '1700000000.000004', 'preview', /대기 → 진행/);
@@ -203,13 +257,39 @@ test(
               await check('EvReplay', '1700000000.000004', 'approve', /종료/);
               await check('EvUnedited', '1700000000.000006', 'preview', /변경된 확정 결정/);
               decision = '완료';
-              await check('EvSameTime', '1700000000.000007', 'preview', /변경된 확정 결정/);
+              await check('EvSameTime', '1700000000.000007', 'preview', /미확인/);
               noteTime = '2030-01-02T00:00:00.000Z';
               await check('EvCorrected', '1700000000.000008', 'preview', /대기 → 완료/);
               assert.equal(
                 (await pool.query("select state from proposal where thread='other'")).rows[0].state,
-                'pending',
+                'stale',
               );
+            },
+          );
+          await t.test(
+            '일부 조회 실패 중 관측한 철회 이후 과거 또는 같은 버전은 복구 근거가 아니다',
+            async () => {
+              noteTime = '2030-01-03T00:00:00.000Z';
+              confirmed = false;
+              failTask = true;
+              assert.equal(await scheduledCollection(), false);
+              await reboot();
+              confirmed = true;
+              failTask = false;
+              for (const [time, expected] of [
+                ['2030-01-02T00:00:00.000Z', 'older'],
+                ['2030-01-03T00:00:00Z', 'withdrawn'],
+                ['2030-02-30T00:00:00.000Z', 'invalid'],
+              ]) {
+                noteTime = time;
+                assert.equal(await scheduledCollection(), false);
+                assert.equal(
+                  (await pool.query('select outcome from note_sync')).rows[0].outcome,
+                  expected,
+                );
+              }
+              noteTime = '2030-01-04T00:00:00.000Z';
+              assert.equal(await scheduledCollection(), true);
             },
           );
           assert.equal(writes, 0);
