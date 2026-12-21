@@ -11,6 +11,11 @@ export async function checkLookup({ lab, question, respond, posts, pages, withdr
   await pool.query(readFileSync(new URL('./lookup.sql', import.meta.url), 'utf8'));
   const valid = [{ id: 'EvLookup' }];
   assert.deepEqual(await pending(), valid);
+  if (process.argv[4] === 'retire') {
+    const { recovery } = await import('../152/recovery.mjs');
+    await recovery({ lab, respond, posts, pages, style });
+    return;
+  }
   for (const mutation of [
     "update inbox set receipt_verified=false where id='EvRoot'",
     "update inbox set actor='UOTHER' where id='EvRoot'",
