@@ -2,8 +2,10 @@
 create schema lab85;
 create table lab85.receipt (
   seq bigint generated always as identity primary key,
-  scope text not null, observed timestamptz not null, ok boolean not null
+  scope text not null, observed timestamptz not null, ok boolean not null,
+  broken_after boolean not null default false
 );
+create index receipt_by_scope on lab85.receipt(scope,seq desc);
 create function lab85.capture() returns trigger language plpgsql set search_path=pg_catalog as $$
 begin
   if tg_op='DELETE' then
@@ -19,6 +21,13 @@ begin
     insert into lab85.receipt(scope,observed,ok)
     values(new.scope,new.scheduled_at,new.scheduled_result is not distinct from 'ready');
   end if;
+  -- A failed manual read is a break, never an extra scheduled sample.
+  -- Keep the actual result of the last scheduled read for diagnosis.
+  if new.outcome is null or new.outcome not in ('reading','ready') then
+    update lab85.receipt set broken_after=true
+      where seq=(select seq from lab85.receipt where scope=new.scope order by seq desc limit 1)
+        and not broken_after;
+  end if;
   return new;
 end;
 $$;
@@ -33,7 +42,7 @@ with ordered as (
   select *, lag(observed) over(order by seq) as prior
   from lab85.receipt where scope=target
 ), boundaries as (
-  select *,max(case when not ok then seq+1
+  select *,max(case when not ok or broken_after then seq+1
     when prior is null or observed-prior>interval '90 seconds'
       or date_trunc('minute',observed at time zone 'UTC') <>
          date_trunc('minute',prior at time zone 'UTC') + interval '1 minute'
