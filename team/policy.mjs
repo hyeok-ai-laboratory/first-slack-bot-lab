@@ -1,6 +1,8 @@
 import { inScope } from './target.mjs';
 import { scheduleCommand } from './calendar.mjs';
 import { taskCommand } from './task-command.mjs';
+import { teamCommand } from './team-read.mjs';
+import { calendarCommand } from './team-write.mjs';
 export function parse(body, cfg) {
   const e = body?.event;
   if (
@@ -43,6 +45,17 @@ export function parse(body, cfg) {
   ).get(cmd);
   if (intent) return { id: body.event_id, actor: e.user, thread, intent, ts: e.ts };
   if (thread === e.ts) {
+    const read = teamCommand(cmd);
+    const write = calendarCommand(cmd, Math.round(Number(e.ts) * 1000));
+    if (read || write)
+      return {
+        id: body.event_id,
+        actor: e.user,
+        thread,
+        intent: read ? 'team' : 'calendar',
+        ts: e.ts,
+        command: read ?? write,
+      };
     const task = taskCommand(cmd);
     if (task)
       return { id: body.event_id, actor: e.user, thread, intent: 'task', ts: e.ts, command: task };

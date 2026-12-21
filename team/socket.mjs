@@ -2,8 +2,10 @@ import { pool, cfg, init, slack, mock } from './api.mjs';
 import { socketHealth } from './health.mjs';
 import { parse } from './policy.mjs';
 import { enqueueDue } from './schedule.mjs';
+import { startSync } from './team-read.mjs';
 export async function listen(emit) {
   await init();
+  const stopSync = startSync(pool, cfg.scope);
   const health = socketHealth(pool);
   let session;
   let stopped = false,
@@ -86,6 +88,7 @@ export async function listen(emit) {
   );
   return async () => {
     stopped = true;
+    stopSync();
     clearInterval(timer);
     clearInterval(heartbeat);
     clearTimeout(retry);

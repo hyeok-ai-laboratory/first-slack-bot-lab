@@ -2,6 +2,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { pool, cfg, member, current, update, slack } from './api.mjs';
 import { schedule, validAlert, alertText } from './schedule.mjs';
 import { taskAction, taskCurrent } from './tasks.mjs';
+import { teamRead, teamCurrent } from './team-read.mjs';
+import { calendarAction, calendarCurrent } from './team-write.mjs';
 const unknown = '미확인 — 확정 회의록과 업무 상태를 확인해 주세요.';
 const uncertain =
   '반영 여부 미확인 — 중복 변경을 막기 위해 재시도하지 않았습니다. 같은 스레드에서 봇을 멘션해 결과를 요청하세요.';
@@ -175,7 +177,11 @@ export async function processEvent(id) {
       const reply =
         e.intent === 'notify'
           ? alertText(e.command)
-          : ((await taskAction(db, e)) ?? (await decide(db, e)));
+          : e.intent === 'team'
+            ? await teamRead(db, e)
+            : ((await calendarAction(db, e, member)) ??
+              (await taskAction(db, e)) ??
+              (await decide(db, e)));
       await db.query('update inbox set reply=$2,reply_snapshot=$3 where id=$1', [
         id,
         typeof reply === 'string' ? reply : reply.text,
@@ -188,6 +194,8 @@ export async function processEvent(id) {
 
 async function stillCurrent(db, e) {
   const s = e.reply_snapshot;
+  if (s.team) return (await teamCurrent(s)) && (await member(e.actor));
+  if (s.calendar) return (await calendarCurrent(s)) && (await member(e.actor));
   if (s.tasks) return (await taskCurrent(db, e, s)) && (await member(e.actor));
   if (!isDeepStrictEqual(s, await current()) || !(await member(e.actor))) return false;
   const {

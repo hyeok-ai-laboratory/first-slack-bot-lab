@@ -130,6 +130,7 @@ else {
       await ready(true);
       for (const file of ['check', 'task-check', 'schedule-check'])
         run('exec', '-T', 'fixture', 'node', 'team/' + file + '.mjs', '1');
+      run('exec', '-T', 'n8n', 'node', '/opt/team/sync-check.mjs');
     } finally {
       run('down', '-v');
     }
