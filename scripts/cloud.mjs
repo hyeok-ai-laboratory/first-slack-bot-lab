@@ -9,21 +9,23 @@ import {
   mkdirSync,
   writeFileSync,
 } from 'node:fs';
+import { devNull } from 'node:os';
 import { resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { readSettings } from '../team/target.mjs';
 
 const action = process.argv[2];
 const mock = action === 'test';
+const pause = action === 'pause';
 const root = resolve(process.env.TOAST_HOME || '.local');
 const project = mock ? 'toast-test-' + randomBytes(6).toString('hex') : 'toast-private';
 const env = {
   ...process.env,
   LAB_MOCK: mock ? '1' : '0',
-  TEAM_FILE: mock ? './team/schema.sql' : resolve(root, 'team.env'),
+  TEAM_FILE: mock || pause ? './team/schema.sql' : resolve(root, 'team.env'),
 };
 const capture = (command, args) => execFileSync(command, args, { env, encoding: 'utf8' }).trim();
-const head = capture('git', ['rev-parse', 'HEAD']);
+const head = pause ? null : capture('git', ['rev-parse', 'HEAD']);
 if (
   ['test', 'deploy'].includes(action) &&
   !['pg', 'ws'].every((name) => existsSync('node_modules/' + name + '/package.json'))
@@ -34,6 +36,10 @@ if (!mock) {
     throw Error('test | status | deploy SHA | pause');
   if (!process.env.TOAST_HOME || process.platform !== 'linux')
     throw Error('Set TOAST_HOME on the Linux VM');
+}
+// Compose still interpolates required fields for stop. Never open real credentials to pause.
+if (mock || pause) env.LAB_PASSWORD = randomBytes(32).toString('hex');
+else {
   const passwordFile = resolve(root, 'toast-private.env');
   for (const f of [passwordFile, env.TEAM_FILE]) {
     if (!statSync(f).isFile() || statSync(f).mode & 0o077)
@@ -44,12 +50,12 @@ if (!mock) {
     .match(/^LAB_PASSWORD=([a-f0-9]{64})$/)?.[1];
   if (!env.LAB_PASSWORD) throw Error('Check database settings');
   readSettings(readFileSync(env.TEAM_FILE, 'utf8'));
-} else env.LAB_PASSWORD = randomBytes(32).toString('hex');
+}
 
 const base = [
   'compose',
   '--env-file',
-  mock ? (process.platform === 'win32' ? 'NUL' : '/dev/null') : resolve(root, 'toast-private.env'),
+  mock || pause ? devNull : resolve(root, 'toast-private.env'),
   '-p',
   project,
   '-f',
@@ -120,7 +126,7 @@ if (action === 'status') {
     'active reservations',
     query('select count(*) from reservations where active'),
   );
-} else if (action === 'pause') run('stop', 'n8n');
+} else if (pause) run('stop', 'n8n');
 else {
   if (capture('git', ['status', '--porcelain'])) throw Error('Require clean release');
   console.log(project, head);
