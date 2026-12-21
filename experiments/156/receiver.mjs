@@ -10,7 +10,8 @@ import { local } from '../64/local.mjs';
 import { until } from '../74/events.mjs';
 import { configure, inject } from '../142/fixture.mjs';
 
-const known = process.argv[2] === 'known';
+const alerts = process.argv[2] === 'alerts';
+const known = alerts || process.argv[2] === 'known';
 const late = known || process.argv[2] === 'claimed';
 const runtime = late || process.argv[2] === 'runtime';
 const batch = process.argv[2] === 'batch';
@@ -82,6 +83,11 @@ await isolated(async (lab) => {
     await pool.query('create table lab156_decision(event_id text, allowed boolean not null)');
     await pool.query(read('experiments/158/notice.sql'));
     if (runtime) {
+      if (alerts) {
+        const { check } = await import('../175/check.mjs');
+        await check({ home, pool, control, send, receipt });
+        return;
+      }
       if (late) {
         const { check } = await import('../172/check.mjs');
         await check({ known, home, pool, control, send, receipt });
