@@ -14,7 +14,8 @@ const alerts = process.argv[2] === 'alerts';
 const reboot = process.argv[2] === 'reboot';
 const beforePrefix = process.argv[2] === 'before-prefix';
 const prefixed = beforePrefix || process.argv[2] === 'prefixed';
-const changing = ['target-idle', 'target-write'].includes(process.argv[2]);
+const joint = ['joint', 'before-joint'].includes(process.argv[2]);
+const changing = joint || ['target-idle', 'target-write'].includes(process.argv[2]);
 const idle = changing || process.argv[2] === 'idle';
 const known = idle || prefixed || reboot || alerts || process.argv[2] === 'known';
 const late = known || process.argv[2] === 'claimed';
@@ -92,9 +93,17 @@ await isolated(async (lab) => {
       const { startIfCurrent } = await import('../183/watch.mjs');
       const { check } = await import('../183/check.mjs');
       const targetLab = changing
-        ? (await import('../186/lab.mjs')).lab(home, fixtureTarget, process.argv[2], control)
+        ? (await import('../186/lab.mjs')).lab(
+            home,
+            fixtureTarget,
+            joint ? 'target-idle' : process.argv[2],
+            control,
+          )
         : null;
       await check({
+        quota: joint
+          ? await (await import('../193/stop.mjs')).setup(pool, process.argv[2] === 'before-joint')
+          : null,
         targetLab,
         home,
         pool,
