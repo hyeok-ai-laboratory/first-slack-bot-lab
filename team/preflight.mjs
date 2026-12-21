@@ -90,13 +90,28 @@ export async function inspect(raw, send = fetch, wait = delay) {
     return { ok: false, stage };
   }
 }
-if (import.meta.main) {
-  let result = { ok: false, stage: 'settings' };
+
+export async function inspectFile(path) {
   try {
-    result = await inspect(readFileSync(new URL('../.local/team.env', import.meta.url), 'utf8'));
+    const before = readFileSync(path, 'utf8');
+    const result = await inspect(before);
+    if (readFileSync(path, 'utf8') === before) return result;
   } catch {
-    /* No file path, response text or credential in console output. */
+    // Never include the file path, API response or credential in the result.
   }
+  return { ok: false, stage: 'settings' };
+}
+
+export async function requireReady(path) {
+  const result = await inspectFile(path);
+  if (!result.ok) {
+    console.error(JSON.stringify(result));
+    process.exit(1);
+  }
+}
+
+if (import.meta.main) {
+  const result = await inspectFile(new URL('../.local/team.env', import.meta.url));
   console.log(JSON.stringify(result));
   if (!result.ok) process.exitCode = 1;
 }
