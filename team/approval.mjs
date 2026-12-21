@@ -7,7 +7,7 @@ import {
   cfg,
   member,
   current,
-  update,
+  writePage,
   slack,
   channelOnly,
 } from './api.mjs';
@@ -300,13 +300,8 @@ async function decide(db, e) {
     [cfg.task],
   );
   if (active.rowCount) return uncertain;
-  // Commit the intent before any external write. Never replay an ambiguous PATCH.
-  await state('writing');
-  try {
-    await update(old.after);
-  } catch {
-    /* Read back even after a timeout. */
-  }
+  const properties = { 상태: { rich_text: [{ type: 'text', text: { content: old.after } }] } };
+  if (!(await writePage(e.actor, cfg.task, { properties }, state))) return false;
   let actual;
   try {
     actual = await collect(db);
@@ -329,7 +324,10 @@ async function pendingEvent(id, run) {
       [id, cfg.scope],
     );
     if (!e) return false;
-    if (!(await member(e.actor))) return await suppress(db, e);
+    const check = member(e.actor);
+    const authorized =
+      e.intent === 'approve' && !e.reply ? await check.catch(() => false) : await check;
+    if (!authorized) return await suppress(db, e);
     return await run(db, e);
   } finally {
     db.release(true);
@@ -431,6 +429,7 @@ export async function processEvent(id) {
           : e.intent === 'notify'
             ? alertText(e.command)
             : ((await taskAction(db, e)) ?? (await decide(db, e)));
+      if (reply === false) return suppress(db, e);
       await db.query('update inbox set reply=$2,reply_snapshot=$3 where id=$1', [
         id,
         typeof reply === 'string' ? reply : reply.text,

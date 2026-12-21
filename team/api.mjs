@@ -95,10 +95,13 @@ export async function member(actor) {
   return allowed(info.channel, m, cfg, actor);
 }
 let next = 0;
-export async function notionRequest(path, data, method = 'POST') {
+async function waitForNotion() {
   const wait = Math.max(0, next - Date.now());
   next = Date.now() + wait + (mock ? 0 : 360);
   await delay(wait);
+}
+
+function sendNotion(path, data, method) {
   return request(
     (mock ? base : 'https://api.notion.com/v1/') + path,
     secret.NOTION_TOKEN,
@@ -106,7 +109,29 @@ export async function notionRequest(path, data, method = 'POST') {
     method,
   );
 }
-const notion = (id, data) => notionRequest('pages/' + id, data, data ? 'PATCH' : 'GET');
+export async function notionRequest(path, data, method = 'POST') {
+  if (method !== 'GET' && !(method === 'POST' && path === 'data_sources/' + cfg.source + '/query'))
+    throw Error('Read only');
+  await waitForNotion();
+  return sendNotion(path, data, method);
+}
+const notion = (id) => notionRequest('pages/' + id, undefined, 'GET');
+
+// Wait before checking the audience so a queued write never relies on the earlier check.
+// Once claimed, always reconcile by reading the page, even after losing the response.
+export async function writePage(actor, page, data, claim) {
+  await waitForNotion();
+  if (!(await member(actor).catch(() => false))) return false;
+  await claim('writing');
+  try {
+    if (page === null) await sendNotion('pages', data, 'POST');
+    else await sendNotion('pages/' + page, data, 'PATCH');
+  } catch {
+    // The caller must read back the result without repeating the mutation.
+  }
+  return true;
+}
+
 // Preserve both versions even if another page could not be read. Never
 // persist arbitrary rich text or accept a page from a different data source.
 function observation(page, expected) {
@@ -144,11 +169,6 @@ export async function current() {
     evidence: primary ? snapshot(primary, task.value, cfg) : undefined,
   };
 }
-export const update = (status) =>
-  notion(cfg.task, {
-    properties: { 상태: { rich_text: [{ type: 'text', text: { content: status } }] } },
-  });
-
 export async function linkedStatus() {
   const settings = mock
     ? JSON.stringify({
