@@ -3,9 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-export const receiver = 'fba8fc0a88bdad203fe8d92067d7633ee8505e1f';
+export const receiver = '6576ae44e5449f57af8b2717936ca438187e65df';
 const briefing = '24c64fbce08817afd886d4f48e5b0b96f1675642';
-const expected = 'c52ea7b9aa52a8f4a5ac20ae638c8e4f5f095a2a';
+const expected = '27ad72525f01bb4be17311d63dff2c9d2de0bf04';
 export const files = Object.freeze([
   'compose.yaml',
   'package.json',

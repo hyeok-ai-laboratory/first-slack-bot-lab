@@ -1,6 +1,6 @@
 # #142 멘션이 없을 때 채널 접근이 끊긴 구간
 
-#141 수신기와 #111 브리핑을 [격리 실행본](../126/README.md)으로 조립한다. [#138](../138/README.md)과 동일한 도구 및 Git 객체를 준비한다. Node 24.2 이상에서 일반 사용자로 루트에서 실행한다.
+#147 수신기와 #111 브리핑을 [격리 실행본](../126/README.md)으로 조립한다. [#138](../138/README.md)과 동일한 도구 및 Git 객체를 준비한다. Node 24.2 이상에서 일반 사용자로 루트에서 실행한다.
 
 ```sh
 node --test test/scheduled-audience.test.mjs test/ssh-window.test.mjs test/candidate.test.mjs

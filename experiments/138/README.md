@@ -11,7 +11,7 @@ node --test test/ssh-window.test.mjs test/candidate.test.mjs
 node experiments/138/smoke.mjs
 ```
 
-#141과 #111의 고정 트리에서 실행본을 조립하고 테스트 도구만 추가한다. #64의 루프백 서버와 #122의 쓰기 보호를 사용한다. n8n 2.50.16과 PostgreSQL 17.12를 구동하고 시계와 매분 예약을 그대로 둔다. SSH는 로컬 OpenSSH 파이프에서 실행하며 Docker 및 psql 명령은 인자를 검사한 뒤 pg로 대체한다.
+#147과 #111의 고정 트리에서 실행본을 조립하고 테스트 도구만 추가한다. #64의 루프백 서버와 #122의 쓰기 보호를 사용한다. n8n 2.50.16과 PostgreSQL 17.12를 구동하고 시계와 매분 예약을 그대로 둔다. SSH는 로컬 OpenSSH 파이프에서 실행하며 Docker 및 psql 명령은 인자를 검사한 뒤 pg로 대체한다.
 
 ## 판정
 
