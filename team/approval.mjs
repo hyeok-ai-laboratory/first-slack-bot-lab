@@ -226,10 +226,10 @@ async function decide(db, e) {
     );
   if (!['approve', 'hold', 'edit'].includes(e.intent)) return '승인 대기 중입니다.';
   const shown = await db.query(
-    "select 1 from inbox where scope=$1 and thread=$2 and actor=$3 and intent='preview' and response_ts<$4 and sent is not null and not legacy_hold and suppressed_at is null and received<=$5",
+    "select 1 from inbox where scope=$1 and thread=$2 and actor=$3 and intent='preview' and response_ts<$4 and receipt_verified and sent is not null and not legacy_hold and suppressed_at is null and received<=$5",
     [...key, e.actor, e.event_ts, e.received],
   );
-  if (!shown.rowCount) return '제안이 전달된 다음 다시 요청해 주세요.';
+  if (!shown.rowCount) return '새 멘션으로 제안을 요청하고 제안이 전달된 다음 다시 확인해 주세요.';
   if (e.intent === 'hold' || e.intent === 'edit') {
     // One scope has one task. Invalidate only this requester's pending copies.
     await db.query(
@@ -370,19 +370,21 @@ export async function respond(id) {
       [id, cfg.scope],
     );
     if (!claimed.rowCount) return e.intent === 'progress' ? suppress(db, e) : false;
-    const { ts } = await slack('chat.postMessage', {
-      channel: notification && e.command.audience === 'personal' ? e.actor : cfg.channel,
+    const destination = notification && e.command.audience === 'personal' ? e.actor : cfg.channel;
+    const { ts, channel } = await slack('chat.postMessage', {
+      channel: destination,
       thread_ts: notification ? undefined : e.thread,
       text: e.reply,
       mrkdwn: false,
       unfurl_links: false,
       unfurl_media: false,
     });
-    if (!/^\d{10}\.\d{6}$/.test(ts)) throw Error('Slack receipt missing');
-    await db.query('update inbox set sent=now(), sending=null, response_ts=$2 where id=$1', [
-      id,
-      ts,
-    ]);
+    if (channel !== destination || typeof ts !== 'string' || !/^\d{10}\.\d{6}$/.test(ts))
+      throw Error('Slack receipt not verified');
+    await db.query(
+      'update inbox set sent=now(), sending=null, receipt_verified=true, response_ts=$2 where id=$1',
+      [id, ts],
+    );
     return true;
   });
 }

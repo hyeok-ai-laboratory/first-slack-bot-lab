@@ -139,10 +139,10 @@ export async function taskAction(db, e) {
       );
     if (e.intent !== 'approve') return '업무 승인 대기 중입니다.';
     const shown = await db.query(
-      'select 1 from inbox where id=$1 and sent is not null and response_ts<$2 and received<=$3 and suppressed_at is null',
+      'select 1 from inbox where id=$1 and receipt_verified and sent is not null and response_ts<$2 and received<=$3 and suppressed_at is null',
       [p.event_id, e.event_ts, e.received],
     );
-    if (!shown.rowCount) return '제안 전달 후 다시 승인하세요.';
+    if (!shown.rowCount) return '새 멘션으로 업무 제안을 요청하고 제안 전달 후 다시 승인하세요.';
     const active = await db.query(
       "select 1 from task_requests where state='writing' and (snapshot->'command'->>'name'=$1 or snapshot->'before'->>'id'=$2)",
       [c.name, before?.id],

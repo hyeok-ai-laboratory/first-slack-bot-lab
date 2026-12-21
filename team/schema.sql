@@ -5,6 +5,8 @@ create table if not exists inbox (
 );
 alter table inbox add column if not exists event_ts text;
 alter table inbox add column if not exists response_ts text;
+-- Pre-upgrade replies have no evidence of the channel returned by Slack.
+alter table inbox add column if not exists receipt_verified boolean not null default false;
 alter table inbox add column if not exists reply_snapshot jsonb;
 alter table inbox add column if not exists sending timestamptz;
 alter table inbox add column if not exists suppressed_at timestamptz;

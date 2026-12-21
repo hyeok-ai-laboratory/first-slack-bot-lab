@@ -47,7 +47,7 @@ export async function slack(method, data) {
     get ? undefined : (data ?? {}),
     get ? 'GET' : 'POST',
   );
-  if (!r.ok) throw Error('Slack ' + r.error);
+  if (r.ok !== true) throw Error('Slack request not confirmed');
   return r;
 }
 export let cfg;

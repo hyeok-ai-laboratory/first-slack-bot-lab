@@ -223,3 +223,11 @@ from joint_observation where scope = $1;
 - `waiting`, `active`, `done`은 보드의 Status 단일 선택 필드에서 각각 대기, 진행, 완료에 대응하는 옵션 ID다.
 
 종료 대상이 20개를 넘거나 페이지가 불완전하면 미확인으로 처리한다. 마지막 검사 이후의 원격 변경이나 권한으로 가려진 데이터는 보장하지 않는다. `node --test test/progress.test.mjs test/team.test.mjs test/team-delivery.test.mjs`로 가상 대상과 발송 검사를 실행한다.
+
+### Slack 접수 응답 확인
+
+지정 채널로 회신한 뒤 성공 응답의 채널과 실제 요청 목적지가 일치하고 메시지 시각이 유효한 문자열일 때만 전달로 기록한다. 누락 또는 불일치는 전송 여부 미확인으로 남긴다. 이미 전송을 시도한 메시지를 자동으로 재발송하지 않는다. 관리자는 기존처럼 sending과 sent를 대조한다.
+
+이전 버전의 회신에는 응답 채널을 대조했다는 기록이 없다. 업그레이드 전에 만든 제안은 새 멘션에서 다시 조회하고 새로 전달 확인된 제안에서 승인한다. 이전 표식을 임의로 정상 처리하지 않는다. 접수 응답은 사용자가 읽었다는 증거가 아니다.
+
+로컬에서는 `node --test test/team-delivery.test.mjs test/channel-only.test.mjs test/legacy-inbox.test.mjs`로 재시작과 전송 확인을 검사한다. main 6c3da47과 이 브랜치를 `git merge-tree --write-tree`로 결합한 일회용 사본에서 `npm ci --ignore-scripts` 후 `node experiments/98/smoke.mjs`를 실행한다. 가상 채널 요청은 그대로 두고 응답에만 잘못된 채널을 넣는다. 회의록 제안과 업무 등록 제안을 각각 확인하며 새 제안은 정상적으로 승인할 수 있어야 한다.

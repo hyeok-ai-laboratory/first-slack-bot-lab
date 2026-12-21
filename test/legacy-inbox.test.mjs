@@ -38,7 +38,7 @@ test(
           return ok({ members: ['ULABBOT', 'ULABUSER'] });
         case '/chat.postMessage':
           posts++;
-          return ok({ ts: '1700000000.000002' });
+          return ok({ channel: channel.id, ts: '1700000000.000002' });
         default:
           throw Error('unexpected request');
       }
