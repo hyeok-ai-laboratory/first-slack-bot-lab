@@ -59,11 +59,12 @@ NOTION_TASK=
 
 수신기가 연결되기 전에 전용 DB에 승인 검사를 설치한다. 운영자가 기존 SSH 세션에서 저장소 루트로 이동한 뒤 아래 명령을 사용한다. 별도의 SSH 포트나 계정을 만들지 않는다. 명령은 기존 toast-private 프로젝트의 DB에서만 실행되며 서비스를 기동하지 않는다. SSH 강제 명령으로 지정한 경우에는 SSH_ORIGINAL_COMMAND에 들어오는 동일한 짧은 명령을 검사한다. 이 명령만 허용하려는 계정에 일반 셸 또는 Docker 관리 권한을 추가로 부여하지 않는다.
 
-| 동작 | 명령                            | 결과                                    |
-| ---- | ------------------------------- | --------------------------------------- |
-| 확인 | `node team/writes.mjs status`   | paused 또는 enabled와 현재 번호         |
-| 중지 | `node team/writes.mjs pause N`  | 처리 중 검토가 끝난 후 paused와 새 번호 |
-| 재개 | `node team/writes.mjs resume N` | enabled와 새 번호                       |
+| 동작 | 명령                             | 결과                                    |
+| ---- | -------------------------------- | --------------------------------------- |
+| 확인 | `node team/writes.mjs status`    | paused 또는 enabled와 현재 번호         |
+| 중지 | `node team/writes.mjs pause N`   | 처리 중 검토가 끝난 후 paused와 새 번호 |
+| 재개 | `node team/writes.mjs resume N`  | enabled와 새 번호                       |
+| 관찰 | `node team/writes.mjs observe N` | 현재 대상의 수신과 수집 공통 관찰 결과  |
 
 N 자리에 방금 조회한 번호를 사용한다. 오래된 번호는 conflict와 종료 코드 3으로 거절한다. 잘못된 명령은 2, DB 연결 실패·트리거 이상·시간 초과 등 미확인은 1이다. 미확인이면 상태를 다시 확인한다. 최초 상태는 paused 1이다. 팀, 봇, 지정한 본인 계정, 채널, Notion DB와 데이터 소스, 지정 페이지 중 하나라도 변경하면 새 버전으로 중지한다. 이전 대상으로 복귀해도 다시 중지한다. 비용과 격리 대상, 운영 권한이 확인된 환경에서만 재개한다.
 
@@ -234,7 +235,13 @@ from bot_observation;
 
 ### 수신과 수집이 함께 정상인 시간
 
-단일 수신기 전용 DB에서 관리자가 현재 설정의 범위 키를 매개변수로 바인딩해 조회한다. 범위 키와 원본 행은 공유하지 않는다.
+일반 조회는 `node team/writes.mjs status`로 최신 번호를 확인한 뒤 `node team/writes.mjs observe N`을 사용한다. 운영자가 범위 키를 보내지 않아도 전용 DB의 승인 제어 행에서 현재 연결된 대상만 조회한다. 기존 실행이 중단되거나 설정 파일을 교체한 직후에는 DB가 가리키는 대상과 파일이 다를 수 있다. 현재 수신기의 기동을 별도로 확인한다.
+
+- window_met와 종료 코드 0은 두 관찰 구간의 시간 조건만 충족했다는 뜻이다. 실제 멘션, 승인·재조회, 채널 권한과 비용은 따로 확인한다.
+- window_pending과 종료 코드 4는 조회에 성공했지만 공통 시간 조건을 충족하지 못했다는 뜻이다. receiver는 수신 상태, collection은 최근 조회 결과, timely는 예약 기록의 최신 여부다. samples는 연속 예약 표본 수, overlap_seconds는 공통 구간을 초로 표시한다.
+- 이전 번호는 conflict와 코드 3으로 거절한다. 대상에 해당하는 행이 없거나 보호 상태를 확인할 수 없으면 코드 1이다. 조회는 승인 상태나 표본을 변경하지 않는다.
+
+직접 쿼리를 검증할 때만 단일 수신기 전용 DB에서 관리자가 현재 설정의 범위 키를 매개변수로 바인딩한다. 범위 키와 원본 행은 공유하지 않는다.
 
 ```sql
 select receiver, outcome, timely, run_samples, overlap_seconds, sampled_24h
