@@ -34,7 +34,8 @@ export function trial(run) {
         state text default 'pending', created timestamptz default now(), primary key(scope,thread));
       create table inbox(id text primary key, scope text, thread text, actor text,
         intent text default 'why', reply text, reply_snapshot jsonb, sent timestamptz,
-        sending timestamptz, suppressed_at timestamptz, legacy_hold boolean default false);`);
+        sending timestamptz, suppressed_at timestamptz, legacy_hold boolean default false,
+        response_ts text, receipt_verified boolean not null default false);`);
     const request = requests[0];
     await pool.query("insert into proposal(scope,thread,actor,snapshot) values('lab',$1,$2,$3)", [
       request.thread,

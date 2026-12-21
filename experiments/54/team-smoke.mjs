@@ -165,6 +165,12 @@ try {
         style,
         'recollected control posts 1, guarded 0, valid 1/6, withdrawn 0, closed 0, unclaimed 3',
       );
+      if (process.argv[3] === 'retire') {
+        assert.equal(style, 'paired');
+        const { verifyRetirement } = await import('../114/check.mjs');
+        await verifyRetirement(lab);
+        assert.equal(posts.length, 4);
+      }
     } finally {
       await api.pool.end();
     }
