@@ -6,6 +6,7 @@ import { allowed, snapshot } from './policy.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 const env = process.env;
 export const mock = env.LAB_MOCK === '1';
+export const guardWrites = !mock || env.LAB_WRITE_CONTROL === '1';
 export const channelOnly = !mock || env.LAB_CHANNEL_ONLY === '1';
 const secret = mock ? fixtureTarget : readSettings(readFileSync('/run/secrets/team', 'utf8'));
 const base = mock ? 'http://fixture:8080/' : 'https://slack.com/api/';
@@ -55,6 +56,8 @@ export async function init() {
   const { database, source, note, task, checkNote } = target(secret);
   const channel = mock ? 'CLABONLY' : secret.SLACK_CHANNEL;
   await pool.query(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
+  if (guardWrites)
+    await pool.query(readFileSync(new URL('./write-control.sql', import.meta.url), 'utf8'));
   const auth = await slack('auth.test');
   if (!auth.user_id || !auth.team_id) throw Error('Slack identity missing');
   cfg = {
@@ -78,6 +81,7 @@ export async function init() {
       task,
     ].join(':'),
   };
+  if (guardWrites) await pool.query('select public.bind_approval_scope($1)', [cfg.scope]);
 }
 export async function member(actor) {
   const data = { channel: cfg.channel };

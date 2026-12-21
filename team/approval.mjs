@@ -1,6 +1,16 @@
 import { isDeepStrictEqual } from 'node:util';
 import { describe } from './progress.mjs';
-import { linkedStatus, pool, cfg, member, current, update, slack, channelOnly } from './api.mjs';
+import {
+  guardWrites,
+  linkedStatus,
+  pool,
+  cfg,
+  member,
+  current,
+  update,
+  slack,
+  channelOnly,
+} from './api.mjs';
 import { schedule, validAlert, alertText } from './schedule.mjs';
 import { taskAction, taskCurrent } from './tasks.mjs';
 const progressUnknown = '개발 진행 상황 미확인 · 지정 업무와 GitHub 연결을 확인하세요.';
@@ -389,6 +399,23 @@ async function noticeCurrent(db, e) {
 export async function processEvent(id) {
   return pendingEvent(id, async (db, e) => {
     if (!e.reply) {
+      if (guardWrites && e.intent === 'approve') {
+        // Recheck under the decision lock even if the admission trigger was disabled.
+        const allowed = await db.query(
+          `select 1 from public.bot_write_control
+          where singleton and scope=$2 and not paused and public.approval_guard_ready()
+            and $1::numeric > extract(epoch from changed_at)
+            and $1::numeric <= extract(epoch from clock_timestamp())`,
+          [e.event_ts, e.scope],
+        );
+        if (!allowed.rowCount) {
+          await db.query(
+            "update inbox set reply='승인 중지 또는 전환으로 이 요청을 실행하지 않습니다. 기존 반영 여부는 결과로 확인하세요.' where id=$1",
+            [id],
+          );
+          return true;
+        }
+      }
       if (switches.has(e.intent)) return switchWatch(db, e);
       if (notices.has(e.intent)) {
         await db.query('update inbox set reply=$2 where id=$1', [e.id, notices.get(e.intent)]);
