@@ -163,3 +163,15 @@ test('개발 진행 상황은 최상위 멘션만 허용하고 조회 대상을 
   assert(!parse({ ...reply, event: { ...reply.event, text } }, cfg));
   assert(!parse({ ...root, event: { ...root.event, text: text + ' #99' } }, cfg));
 });
+
+test('회의록 장애 알림은 정확한 최상위 멘션으로만 전환한다', () => {
+  for (const [verb, intent] of [
+    ['켜기', 'watch_on'],
+    ['끄기', 'watch_off'],
+  ]) {
+    const text = '<@ULABBOT> 회의록 장애 알림 ' + verb;
+    assert.equal(parse({ ...root, event: { ...root.event, text } }, cfg)?.intent, intent);
+    assert(!parse({ ...reply, event: { ...reply.event, text } }, cfg));
+    assert(!parse({ ...root, event: { ...root.event, text: text + ' DM' } }, cfg));
+  }
+});

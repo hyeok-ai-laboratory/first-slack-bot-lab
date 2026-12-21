@@ -436,6 +436,100 @@ test(
             assert.match(posts.at(-1), /Issue #7 OPEN.*PR #9 MERGED/);
             assert.equal(posts.length, count + 2);
           });
+          await t.test(
+            '구독이 확인된 스레드에서만 장애마다 한 번씩 알리고 복구를 대조한다',
+            async () => {
+              const count = posts.length;
+              const notices = async () =>
+                (
+                  await pool.query(
+                    "select id from inbox where intent in ('urgent','recovery') order by received,id",
+                  )
+                ).rows.map((r) => r.id);
+              const outage = async () => {
+                offline = true;
+                await Promise.all(Array.from({ length: 3 }, () => scheduledCollection()));
+                const id = (await notices()).at(-1);
+                assert.match(id, /^urgent:/);
+                assert(await processEvent(id));
+                return id;
+              };
+              const restore = async () => {
+                offline = false;
+                assert(await scheduledCollection());
+                assert(await scheduledCollection());
+              };
+              offline = true;
+              await scheduledCollection();
+              await restore();
+              await event('EvWatchLost', 'unconfirmed', 'watch_on', '1700000100.000001');
+              receipt = { ...goodReceipt, channel: 'COTHER' };
+              await assert.rejects(respond('EvWatchLost'), /receipt/);
+              receipt = goodReceipt;
+              offline = true;
+              await scheduledCollection();
+              await restore();
+              assert.deepEqual(await notices(), []);
+              await event('EvWatch', 'root', 'watch_on', '1700000101.000001');
+              assert(await respond('EvWatch'));
+              const early = await outage();
+              offline = false;
+              assert.equal(await respond(early), false);
+              assert.deepEqual(await notices(), [early]);
+              const lost = await outage();
+              drop = true;
+              await assert.rejects(respond(lost), /lost reply/);
+              drop = false;
+              await reboot();
+              assert.equal(await respond(lost), false);
+              await restore();
+              assert.deepEqual(await notices(), [early, lost]);
+              const first = await outage();
+              const send = async (id) => {
+                const results = await Promise.all(Array.from({ length: 6 }, () => respond(id)));
+                assert.equal(results.filter(Boolean).length, 1);
+              };
+              await send(first);
+              moved = true;
+              offline = false;
+              assert.equal(await scheduledCollection(), false);
+              assert.deepEqual(await notices(), [early, lost, first]);
+              moved = false;
+              await restore();
+              const recovery = first.replace('urgent', 'recovery');
+              assert(await processEvent(recovery));
+              const next = await outage();
+              assert.equal(await respond(recovery), false);
+              await send(next);
+              await restore();
+              const ok = next.replace('urgent', 'recovery');
+              assert(await processEvent(ok));
+              await send(ok);
+              assert.deepEqual(await notices(), [early, lost, first, recovery, next, ok]);
+              const unverified = await outage();
+              await send(unverified);
+              await restore();
+              const blocked = unverified.replace('urgent', 'recovery');
+              assert(await processEvent(blocked));
+              await pool.query('update inbox set receipt_verified=false where id=$1', [unverified]);
+              assert.equal(await respond(blocked), false);
+              const pending = await outage();
+              await event('EvWatchDelayed', 'other', 'watch_on', '1700000102.000001');
+              await event('EvOff', 'stop', 'watch_off', '1700000103.000001');
+              assert(await respond('EvOff'));
+              assert.equal(await respond('EvWatchDelayed'), false);
+              assert.equal(await respond(pending), false);
+              await restore();
+              offline = true;
+              await scheduledCollection();
+              await restore();
+              assert.equal((await notices()).at(-1), pending);
+              assert.deepEqual(
+                posts.slice(count).map((s) => s.split(' ')[0]),
+                ['이', '이', '긴급', '긴급', '긴급', '복구', '긴급', '회의록'],
+              );
+            },
+          );
           assert.equal(writes, 0);
         } finally {
           await api.pool.end();
