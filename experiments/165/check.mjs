@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
 import { until } from '../74/events.mjs';
 import { roots, questions, envelopes, verify } from './batch.mjs';
-export async function check({ control, restart, pool }) {
-  const first = roots();
+import { group, follow, checkActors } from '../187/actors.mjs';
+export async function check({ control, restart, pool, six = false }) {
+  const first = six ? group(roots()) : roots();
+  const deliver = (events) => (six ? [...events, ...events.toReversed()] : envelopes(events));
+  const initial = six ? 12 : 14;
+  async function actors(events) {
+    if (six) checkActors(events, (await pool.query('select id,actor,thread from inbox')).rows);
+  }
   const wait = async (n, acks) =>
     until(
       'verified batch ' + n,
@@ -17,11 +23,12 @@ export async function check({ control, restart, pool }) {
       },
       90000,
     );
-  await control({ events: envelopes(first) });
-  await wait(6, 14);
-  const next = questions(first);
-  await control({ events: envelopes(next) });
-  await wait(12, 28);
+  await control({ events: deliver(first) });
+  await wait(6, initial);
+  await actors(first);
+  const next = six ? follow(first, questions(first)) : questions(first);
+  await control({ events: deliver(next) });
+  await wait(12, initial * 2);
   async function inspect(acks) {
     const r = await control({ from: 0 });
     assert.deepEqual([r.acks, r.count, r.writes, r.taskWrites], [acks, 12, 0, 0]);
@@ -37,23 +44,35 @@ export async function check({ control, restart, pool }) {
         and e.thread=q.thread and r.thread=q.thread and r.event_ts=q.thread) as verified
       from lab50.question q left join inbox e on q.event_id=e.id
       left join inbox r on r.id=e.reply_snapshot->>'lookup'`);
+    await actors([...first, ...next]);
     verify(first, next, r.posts, rows);
   }
-  await inspect(28);
-  console.log('6 threads, 28 acks, 12 replies, 6 matched, 0 writes');
+  await inspect(initial * 2);
+  console.log(
+    six ? 6 : 1,
+    'actors, 6 threads,',
+    initial * 2,
+    'acks, 12 replies, 6 matched, 0 writes',
+  );
   pool = await restart();
   await control({ events: [...next, ...first], redelivery: true });
-  await wait(12, 40);
-  await inspect(40);
-  console.log('n8n and database restarted, 40 acks, 12 replies, 0 extra searches');
+  await wait(12, initial * 2 + 12);
+  await inspect(initial * 2 + 12);
+  console.log(
+    'n8n and database restarted, ',
+    initial * 2 + 12,
+    'acks, 12 replies, 0 extra searches',
+  );
   // A replay alone would also appear quiet if the worker stopped consuming new requests.
-  const fresh = { ...questions(first)[0], id: 'BatchFresh' };
+  const fresh = { ...questions(first)[0], i: first.at(-1).i, id: 'BatchFresh' };
   await control({ events: [fresh, fresh] });
-  await wait(13, 42);
+  const total = initial * 2 + 14;
+  await wait(13, total);
+  await actors([...first, ...next, fresh]);
   const live = await control({ from: 12 });
   assert.deepEqual(
     [live.acks, live.count, live.posts.length, live.writes, live.taskWrites],
-    [42, 13, 1, 0, 0],
+    [total, 13, 1, 0, 0],
   );
   assert.equal(live.posts[0].channel, 'CLABONLY');
   assert.equal(live.posts[0].thread_ts, fresh.thread);
@@ -64,12 +83,12 @@ export async function check({ control, restart, pool }) {
     (
       await pool.query(
         `select 1 from lab50.question q join inbox e on e.id=q.event_id
-     where q.event_id='EvBatchFresh' and q.matched and q.thread=$1 and e.receipt_verified
+     where q.event_id='EvBatchFresh' and q.matched and q.actor=e.actor and q.thread=$1 and e.receipt_verified
      and e.reply_snapshot->>'lookup'=$2`,
         [fresh.thread, 'Ev' + first.at(-1).id],
       )
     ).rowCount,
     1,
   );
-  console.log('fresh after restart: 42 acks, 13 replies, 7 matches, 0 writes');
+  console.log('fresh after restart: ', total, 'acks, 13 replies, 7 matches, 0 writes');
 }
