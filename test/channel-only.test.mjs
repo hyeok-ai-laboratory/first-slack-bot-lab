@@ -28,7 +28,7 @@ test(
           return ok({ members: ['ULABBOT', 'ULABUSER'] });
         case '/chat.postMessage':
           posts.push(JSON.parse(opts.body));
-          return ok({ ts: '1700000001.000001' });
+          return ok({ channel: channel.id, ts: '1700000001.000001' });
         default:
           throw Error('unexpected endpoint');
       }

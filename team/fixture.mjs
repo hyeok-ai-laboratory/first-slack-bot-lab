@@ -109,7 +109,10 @@ const server = createServer(async (req, res) => {
   if (url === '/conversations.members') return send({ members: [bot, ...members] });
   if (url === '/chat.postMessage') {
     posts.push(body);
-    return send({ ts: '1700000001.000001' });
+    return send({
+      channel: fault === 'receipt' ? 'COTHER' : body.channel,
+      ts: '1700000001.000001',
+    });
   }
   if (url === '/data_sources/' + cfg.source)
     return send({

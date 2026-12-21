@@ -19,6 +19,8 @@ test(
     const cfg = target(fixtureTarget);
     const { channel } = fixtures();
     const posts = [];
+    const goodReceipt = { channel: channel.id, ts: '1700000000.000002' };
+    let receipt = goodReceipt;
     let denied = false;
     let decision = '진행',
       noteTime = '2030-01-01T00:00:00.000Z',
@@ -90,7 +92,7 @@ test(
         case '/chat.postMessage':
           posts.push(JSON.parse(opts.body).text);
           if (drop) throw Error('lost reply');
-          return ok({ ts: '1700000000.000002' });
+          return ok(receipt);
         case '/pages/' + cfg.note:
           if (offline) throw Error('mock offline');
           return ok({
@@ -156,6 +158,44 @@ test(
           await event('EvDeny', 'lost', 'approve');
           await respond('EvDeny');
           assert.match(posts.at(-1), /제안이 전달된 다음/);
+          await t.test('응답 채널이 다르거나 빠진 제안은 승인과 재전송 근거가 아니다', async () => {
+            for (const [id, invalid] of [
+              ['Wrong', { ...goodReceipt, channel: 'COTHER' }],
+              ['FalseFlag', { ...goodReceipt, ok: 'false' }],
+              ['Missing', { ts: goodReceipt.ts }],
+              ['Array', { ...goodReceipt, ts: [goodReceipt.ts] }],
+            ]) {
+              await event(id, id, 'preview');
+              const before = posts.length;
+              receipt = invalid;
+              try {
+                await assert.rejects(respond(id), /Slack (receipt|request)/);
+              } finally {
+                receipt = goodReceipt;
+              }
+              await reboot();
+              assert.equal(await respond(id), false);
+              assert.equal(posts.length, before + 1);
+              const row = await pool.query(
+                'select 1 from inbox where id=$1 and sending is not null and sent is null and response_ts is null',
+                [id],
+              );
+              assert.equal(row.rowCount, 1);
+              await event(id + 'Approve', id, 'approve');
+              await respond(id + 'Approve');
+              assert.match(posts.at(-1), /제안이 전달된 다음/);
+              assert.equal(writes, 0);
+            }
+          });
+          await t.test('기존 전송 기록만 있는 제안은 다시 확인해야 한다', async () => {
+            await event('OldReceipt', 'oldreceipt', 'preview');
+            assert(await respond('OldReceipt'));
+            await pool.query("update inbox set receipt_verified=false where id='OldReceipt'");
+            await event('OldApprove', 'oldreceipt', 'approve');
+            await respond('OldApprove');
+            assert.match(posts.at(-1), /제안이 전달된 다음/);
+            assert.equal(writes, 0);
+          });
           await t.test('반려한 제안의 대기 중 인용은 다시 전송하지 않는다', async () => {
             await event('EvReady', 'ready', 'preview');
             await respond('EvReady');
