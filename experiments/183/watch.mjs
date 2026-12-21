@@ -4,7 +4,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { evaluate, receiver } from '../170/gate.mjs';
 
 // Observe the worker journal without writing it. Only take over after exit.
-export function watch(home, expected, { stop, pause, creditDir = home }, clock = Date.now) {
+export function watch(
+  home,
+  expected,
+  { stop, pause, creditDir = home, current = () => true },
+  clock = Date.now,
+) {
   const path = join(home, 'runtime-state.json');
   const read = () => JSON.parse(readFileSync(path, 'utf8'));
   const healthy = () => {
@@ -13,7 +18,7 @@ export function watch(home, expected, { stop, pause, creditDir = home }, clock =
       if (!expected || expected !== state.plan) return false;
       return (
         evaluate(readFileSync(join(creditDir, 'credit.json'), 'utf8'), state, clock()).plan ===
-        expected
+          expected && current(expected) === true
       );
     } catch {
       return false;
