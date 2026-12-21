@@ -299,9 +299,66 @@ async function suppress(db, e) {
   return false;
 }
 
+const switches = new Map([
+  [
+    'watch_on',
+    '이 스레드에서 회의록 조회 장애와 복구를 알립니다. 중지하려면 새 메시지에서 봇을 멘션해 회의록 장애 알림 끄기를 입력하세요.',
+  ],
+  ['watch_off', '회의록 장애 알림을 껐습니다.'],
+]);
+const notices = new Map([
+  ['urgent', '긴급 · 회의록 또는 연결 업무를 조회할 수 없습니다.'],
+  ['recovery', '복구 · 확정 회의록과 연결 업무를 다시 확인했습니다.'],
+]);
+
+// Processing is serialized with collection and dispatch. Never let a delayed
+// request override a newer switch, even if delivered after a restart.
+async function switchWatch(db, e) {
+  const result = await db.query(
+    `insert into note_watch(scope,request_id,event_ts) values($1,$2,$3)
+ on conflict(scope) do update set request_id=excluded.request_id,event_ts=excluded.event_ts,
+ occurrence=null,failing=false where note_watch.event_ts<excluded.event_ts
+ or note_watch.request_id=excluded.request_id`,
+    [e.scope, e.id, e.event_ts],
+  );
+  if (!result.rowCount) return suppress(db, e);
+  await db.query('update inbox set reply=$2 where id=$1', [e.id, switches.get(e.intent)]);
+  return true;
+}
+
+async function noticeCurrent(db, e) {
+  if (e.reply !== notices.get(e.intent)) return false;
+  const eligible = async () =>
+    (
+      await db.query(
+        `select 1 from note_watch w
+ join inbox i on w.request_id=i.id and w.scope=i.scope
+ join note_sync n on n.scope=w.scope
+ where w.scope=$1 and i.actor=$2 and i.thread=$3
+ and i.intent='watch_on' and i.sent is not null and i.receipt_verified
+ and not i.legacy_hold and i.suppressed_at is null
+ and $4=$5::text||':'||w.occurrence
+ and (($5='urgent' and w.failing and n.outcome='unavailable') or
+      ($5='recovery' and not w.failing and n.outcome='ready' and exists(
+        select 1 from inbox where id='urgent:'||w.occurrence and intent='urgent'
+        and scope=w.scope and thread=i.thread and actor=i.actor
+        and receipt_verified and sent is not null and not legacy_hold and suppressed_at is null)))`,
+        [e.scope, e.actor, e.thread, e.id, e.intent],
+      )
+    ).rowCount > 0;
+  if (!(await eligible())) return false;
+  await collect(db);
+  return (await eligible()) && (await member(e.actor));
+}
+
 export async function processEvent(id) {
   return pendingEvent(id, async (db, e) => {
     if (!e.reply) {
+      if (switches.has(e.intent)) return switchWatch(db, e);
+      if (notices.has(e.intent)) {
+        await db.query('update inbox set reply=$2 where id=$1', [e.id, notices.get(e.intent)]);
+        return true;
+      }
       if (e.intent === 'schedule') {
         await schedule(db, e, channelOnly);
         return true;
@@ -358,6 +415,14 @@ export async function respond(id) {
   return pendingEvent(id, async (db, e) => {
     if (!e.reply) return false;
     if (channelOnly && e.intent === 'schedule' && !e.channel_checked) return suppress(db, e);
+    if (switches.has(e.intent)) {
+      const current = await db.query('select 1 from note_watch where scope=$1 and request_id=$2', [
+        e.scope,
+        e.id,
+      ]);
+      if (!current.rowCount || e.reply !== switches.get(e.intent)) return suppress(db, e);
+    }
+    if (notices.has(e.intent) && !(await noticeCurrent(db, e))) return suppress(db, e);
     const notification = e.intent === 'notify';
     if (notification && !(await validAlert(db, e, channelOnly))) return suppress(db, e);
     if (e.intent === 'progress' && !e.reply_snapshot && e.reply !== progressUnknown)

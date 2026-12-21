@@ -189,3 +189,43 @@ with coverage as (
 select *,coalesce(receiver='sampled_24h' and outcome='ready' and timely
   and run_samples>=1441 and overlap_seconds>=86400,false) as sampled_24h
 from coverage;
+
+-- One explicit destination thread per receiver scope. A new subscription
+-- invalidates all earlier occurrences, including queued recovery messages.
+create table if not exists note_watch (
+ scope text primary key, request_id text not null references inbox(id),
+ event_ts text not null, occurrence uuid, failing boolean not null default false
+);
+
+-- Commit the transition and its new inbox row with the collection result.
+-- Reading, withdrawal and ambiguous results are not evidence of recovery.
+create or replace function queue_note_transition() returns trigger language plpgsql as $$
+declare
+  subscription inbox%rowtype;
+  incident uuid;
+  failed boolean := new.outcome='unavailable';
+begin
+  select i.* into subscription from note_watch w join inbox i on i.id=w.request_id
+    where w.scope=new.scope and w.failing<>failed and i.scope=w.scope
+      and i.intent='watch_on' and i.receipt_verified and i.sent is not null
+      and i.suppressed_at is null and not i.legacy_hold;
+  if not found then return new; end if;
+  update note_watch set failing=failed,
+    occurrence=case when failed then gen_random_uuid() else occurrence end
+    where scope=new.scope and request_id=subscription.id and failing<>failed
+    returning occurrence into incident;
+  if incident is null then return new; end if;
+  if failed or exists(select 1 from inbox where id='urgent:'||incident
+      and intent='urgent' and scope=new.scope and actor=subscription.actor
+      and thread=subscription.thread and sent is not null and receipt_verified
+      and not legacy_hold and suppressed_at is null) then
+    insert into inbox(id,scope,actor,thread,intent)
+    select kind||':'||incident,new.scope,subscription.actor,subscription.thread,kind
+      from (select case when failed then 'urgent' else 'recovery' end as kind) k;
+  end if;
+  return new;
+end;
+$$;
+create or replace trigger note_transition after update of outcome on note_sync
+  for each row when (new.outcome in ('ready','unavailable'))
+  execute function queue_note_transition();

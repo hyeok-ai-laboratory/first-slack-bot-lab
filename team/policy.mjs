@@ -34,6 +34,8 @@ export function parse(body, cfg) {
       ? [
           ['회의록 반영해줘', 'preview'],
           ['회의록 수집', 'collect'],
+          ['회의록 장애 알림 켜기', 'watch_on'],
+          ['회의록 장애 알림 끄기', 'watch_off'],
           ['개발 진행 상황', 'progress'],
         ]
       : [
@@ -47,6 +49,7 @@ export function parse(body, cfg) {
         ],
   ).get(cmd);
   if (intent) return { id: body.event_id, actor: e.user, thread, intent, ts: e.ts };
+  if (cmd.startsWith('회의록 장애 알림')) return;
   if (thread === e.ts) {
     const task = taskCommand(cmd);
     if (task)

@@ -149,6 +149,10 @@ const server = createServer(async (req, res) => {
     }
     return send(row);
   }
+  if (url === '/pages/' + cfg.note && fault === 'offline') {
+    res.writeHead(503);
+    return res.end();
+  }
   if (url === '/pages/' + cfg.note)
     return send({
       ...page(cfg.note),
