@@ -112,7 +112,7 @@ with steps as (
      then seq end as restart_at
  from steps
 ), recent as (
- select count(*) as samples,coalesce(floor(extract(epoch from max(observed)-min(observed)))::bigint,0) as seconds
+ select min(observed) as clean_since,count(*) as samples,coalesce(floor(extract(epoch from max(observed)-min(observed)))::bigint,0) as seconds
  from bounds where seq >= (select max(restart_at) from bounds)
 ), last_record as (select * from steps order by seq desc limit 1)
 select case
@@ -127,7 +127,7 @@ select case
  when r.samples>=1441 and r.seconds>=86400 then 'sampled_24h'
  else 'collecting' end as state,
  l.observed as latest, r.samples as clean_samples, r.seconds as clean_seconds,
- n.posts as pending_posts, n.writes as pending_writes
+ n.posts as pending_posts, n.writes as pending_writes, r.clean_since, n.observed as checked_at
 from bot_now n cross join recent r left join last_record l on true;
 
 create table if not exists note_history (
@@ -141,3 +141,45 @@ create table if not exists note_sync (
 );
 -- No verified continuity for history imported from an older receiver.
 alter table note_sync add column if not exists comparable_from timestamptz;
+
+-- The receiver updates an existing row after marking it 'reading'.
+-- Keep only the current run, never infer earlier successes during upgrade.
+alter table note_sync add column if not exists run_since timestamptz;
+alter table note_sync add column if not exists run_samples bigint not null default 0;
+
+create or replace function note_run() returns trigger language plpgsql as $$
+begin
+  if new.scope<>old.scope or new.outcome not in ('reading','ready') or
+     new.scheduled_at is null or new.scheduled_result is distinct from 'ready' then
+    new.run_since=null;
+    new.run_samples=0;
+  elsif new.scheduled_at is distinct from old.scheduled_at and new.outcome='ready' then
+    if old.run_since is not null and new.scheduled_at-old.scheduled_at<=interval '90 seconds'
+       and date_trunc('minute',new.scheduled_at at time zone 'UTC') =
+           date_trunc('minute',old.scheduled_at at time zone 'UTC')+interval '1 minute' then
+      new.run_samples=old.run_samples+1;
+    else
+      new.run_since=new.scheduled_at;
+      new.run_samples=1;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+create or replace trigger note_run_update before update on note_sync
+  for each row execute function note_run();
+
+-- Single receiver per database. Query only the configured scope.
+create or replace view joint_observation as
+with coverage as (
+ select n.scope,b.state as receiver,n.outcome,n.scheduled_at,n.run_samples,
+   n.scheduled_at between b.checked_at-interval '90 seconds' and b.checked_at as timely,
+   case when n.run_since is null or b.clean_since is null then 0 else
+     greatest(0,floor(extract(epoch from
+       least(n.scheduled_at,b.latest)-greatest(n.run_since,b.clean_since))))::bigint
+   end as overlap_seconds
+ from note_sync n cross join bot_observation b
+)
+select *,coalesce(receiver='sampled_24h' and outcome='ready' and timely
+  and run_samples>=1441 and overlap_seconds>=86400,false) as sampled_24h
+from coverage;

@@ -123,3 +123,63 @@ test(
       }
     }),
 );
+
+test(
+  '수신과 회의록 수집의 공통 하루만 인정하고 수동 장애 뒤에는 새 예약부터 센다',
+  { skip: !available },
+  () =>
+    run(async ({ pool }) => {
+      await pool.query(`create or replace view bot_now as select '2001-01-02 UTC'::timestamptz as observed,
+ '2001-01-01 UTC'::timestamptz as boot,1::bigint as generation,'connected'::text as link,0::bigint as posts,0::bigint as writes;
+ insert into bot_sample(observed,boot,generation,link,posts,writes)
+ select boot+n*interval '1 minute',boot,generation,link,posts,writes from bot_now cross join generate_series(0,1440)n order by n;
+ insert into note_sync(scope,checked,outcome) select s,now(),'reading' from unnest(array['ok','early','gap','failed'])s;
+ do $$ begin
+ for i in 0..1440 loop
+   update note_sync set outcome='reading';
+   update note_sync set outcome='ready',scheduled_result='ready',
+    scheduled_at='2001-01-01 UTC'::timestamptz+i*interval '1 minute'-
+      case when scope='early' then interval '15 seconds' else interval '0' end
+    where scope<>'gap' or i<>720;
+   if i=720 then
+     update note_sync set outcome='unavailable' where scope='failed';
+     update note_sync set outcome='ready';
+   end if;
+ end loop;
+ end $$;`);
+      const read = async (scope = 'ok') =>
+        (
+          await pool.query(
+            'select run_samples,overlap_seconds,sampled_24h from joint_observation where scope=$1',
+            [scope],
+          )
+        ).rows[0];
+      const full = { run_samples: '1441', overlap_seconds: '86400', sampled_24h: true };
+      assert.deepEqual(await read(), full);
+      assert.deepEqual(await read('early'), {
+        ...full,
+        overlap_seconds: '86385',
+        sampled_24h: false,
+      });
+      for (const s of ['gap', 'failed'])
+        assert.deepEqual(await read(s), {
+          run_samples: '720',
+          overlap_seconds: '43140',
+          sampled_24h: false,
+        });
+      await pool.query("update note_sync set outcome='reading'");
+      assert.equal((await read()).sampled_24h, false);
+      await pool.query("update note_sync set outcome='ready'");
+      assert.deepEqual(await read(), full);
+      await pool.query('update bot_sample set writes=1 where seq=721');
+      assert.equal((await read()).sampled_24h, false);
+      await pool.query(
+        "update note_sync set outcome='conflict';update note_sync set outcome='ready'",
+      );
+      assert.equal((await read()).run_samples, '0');
+      await pool.query("update note_sync set scheduled_at=scheduled_at+interval '1 minute'");
+      assert.equal((await read()).run_samples, '1');
+      await pool.query("update note_sync set scheduled_at=scheduled_at-interval '2 minutes'");
+      assert.equal((await read()).run_samples, '1');
+    }),
+);
