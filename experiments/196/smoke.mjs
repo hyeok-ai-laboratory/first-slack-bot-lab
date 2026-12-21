@@ -14,7 +14,8 @@ import { pin, stamp } from '../181/binding.mjs';
 import { install } from './install.mjs';
 
 const mode = process.argv[2];
-assert([undefined, 'normal', 'lost'].includes(mode));
+const windowMode = ['before-window', 'window'].includes(mode);
+assert(windowMode || [undefined, 'normal', 'lost'].includes(mode));
 const pack = assemble();
 const file = (name) => join(pack, name);
 const put = (name, body, mode = 0o600) => {
@@ -25,6 +26,10 @@ const read = (name) => readFileSync(file(name), 'utf8');
 try {
   const before = read('team/api.mjs');
   const service = install(pack);
+  if (mode !== 'before-window') {
+    const { installWindow } = await import('../199/install.mjs');
+    installWindow(pack);
+  }
   assert.equal(service.restart, 'no');
   for (const item of [
     './.local/launch:/run/launch:ro',
@@ -176,8 +181,17 @@ exercise({config,ids,rows,log,mode:process.env.LAB_MODE,file:process.env.LAB_INP
       );
       console.log('worker: connected, approvals enabled');
       if (mode) {
-        const { check } = await import('../197/check.mjs');
-        await check({ pool, file: env.LAB_INPUT, config: fixture.config, count, mode });
+        const { check } = windowMode
+          ? await import('../199/check.mjs')
+          : await import('../197/check.mjs');
+        await check({
+          pool,
+          file: env.LAB_INPUT,
+          config: fixture.config,
+          count,
+          mode,
+          observe: data.observe,
+        });
       }
       chmodSync(file(bind + 'team.env'), 0o600);
       appendFileSync(file(bind + 'team.env'), '\n');
@@ -187,9 +201,10 @@ exercise({config,ids,rows,log,mode:process.env.LAB_MODE,file:process.env.LAB_INP
       assert.deepEqual(rows, [{ paused: true, revision: 3 }]);
       assert.equal(count('close'), 1);
       assert.equal(count('write'), 0);
-      assert.equal(count('post-attempt'), mode ? 4 : 0);
-      assert.equal(count('post'), mode ? 4 : 0);
-      assert.equal(count('patch'), mode ? 1 : 0);
+      const expected = windowMode ? (mode === 'before-window' ? 3 : 1) : mode ? 4 : 0;
+      assert.equal(count('post-attempt'), expected);
+      assert.equal(count('post'), expected);
+      assert.equal(count('patch'), mode && !windowMode ? 1 : 0);
       assert.equal(JSON.parse(read(state + 'runtime-state.json')).plan, null);
       put(bind + 'team.env', team);
       const before = count('read');

@@ -44,5 +44,11 @@ export function inputs(dir, expected, clock = Date.now) {
     } catch {}
     throw Error('Receiver stopped');
   }
-  return { current, check };
+  function accepts(ts) {
+    check();
+    if (typeof ts !== 'string') return false;
+    const [plan] = JSON.parse(readPin());
+    return runtime(ts, plan) === plan;
+  }
+  return { current, check, accepts };
 }

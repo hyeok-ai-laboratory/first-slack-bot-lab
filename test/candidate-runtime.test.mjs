@@ -103,3 +103,26 @@ test('끊어진 중지 표식도 미확인 상태이고 대조값 불일치 시 
   unlinkSync(path);
   assert.throws(inputs(dir, 'different', now).check);
 });
+
+test('단일 이벤트 거절은 실행을 중단하지 않고 유효한 후속 요청을 받아들인다', (t) => {
+  const { worker, now, write } = setup(t);
+  const stamp = (ms) => (ms / 1000).toFixed(3) + '000';
+  const boundary = stamp(now() - 1);
+  for (const value of [null, undefined, 0, 'bad', stamp(now() - 2), boundary, stamp(now() + 1)])
+    assert.equal(worker.accepts(value), false);
+  assert.equal(worker.accepts(boundary.slice(0, -1) + '1'), true);
+  assert.equal(worker.accepts(stamp(now())), true);
+  write('team.env', 'new');
+  assert.throws(() => worker.accepts(stamp(now())), /Receiver stopped/);
+});
+
+test('수신함 처리에서 예약 시각을 덮어쓰거나 사용자 입력에 서버 시각을 대신 쓰지 않는다', async (t) => {
+  const { eventTime } = await import('../experiments/170/gate.mjs');
+  const { worker, now } = setup(t);
+  const received = new Date(now());
+  const record = { received, id: 'due:1', intent: 'notify', command: { due: now() - 3000 } };
+  assert.equal(worker.accepts(eventTime(record)), false);
+  assert.equal(worker.accepts(eventTime({ ...record, command: { due: now() } })), true);
+  assert.equal(worker.accepts(eventTime({ ...record, intent: 'approve' })), false);
+  assert.equal(worker.accepts(eventTime({ ...record, id: 'urgent:1', intent: 'urgent' })), true);
+});
