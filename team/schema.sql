@@ -139,3 +139,5 @@ create table if not exists note_sync (
  newest timestamptz, withdrawn boolean not null default false,
  scheduled_at timestamptz, scheduled_result text
 );
+-- No verified continuity for history imported from an older receiver.
+alter table note_sync add column if not exists comparable_from timestamptz;

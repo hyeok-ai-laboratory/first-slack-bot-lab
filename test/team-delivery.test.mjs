@@ -292,6 +292,53 @@ test(
               assert.equal(await scheduledCollection(), true);
             },
           );
+          await t.test(
+            '반영 후에도 수집 중단과 충돌, 발송 직전 변경은 이전 비교를 차단한다',
+            async () => {
+              const prepare = async (id, time) => {
+                decision = '대기';
+                noteTime = time;
+                await event(id, id, 'preview');
+                await respond(id);
+                // Simulate a previously applied decision matching the current task.
+                await pool.query(
+                  "update proposal set state='applied' where thread=$1 and scope=$2 and state='unchanged'",
+                  [id, api.cfg.scope],
+                );
+                await event(id + 'History', id, 'history');
+                const {
+                  rows: [pending],
+                } = await pool.query('select reply from inbox where id=$1', [id + 'History']);
+                assert.match(pending.reply, /비교 · 완료 → 대기/);
+              };
+              await prepare('EvInterrupted', '2030-01-05T00:00:00.000Z');
+              await pool.query("update note_sync set outcome='reading'");
+              await reboot();
+              assert.equal(await scheduledCollection(), false);
+              assert.equal(await scheduledCollection(), true);
+              const count = posts.length;
+              assert.equal(await respond('EvInterruptedHistory'), false);
+              assert.equal(posts.length, count);
+              await event('EvGap', 'EvInterrupted', 'history');
+              await respond('EvGap');
+              assert.match(posts.at(-1), /직전 확정 결정 미확인/);
+              decision = '완료';
+              noteTime = '2030-01-06T00:00:00.000Z';
+              assert(await scheduledCollection());
+              await prepare('EvConflict', '2030-01-07T00:00:00.000Z');
+              decision = '완료';
+              assert.equal(await scheduledCollection(), false);
+              decision = '대기';
+              assert.equal(await respond('EvConflictHistory'), false);
+              decision = '완료';
+              noteTime = '2030-01-08T00:00:00.000Z';
+              assert(await scheduledCollection());
+              await prepare('EvChanged', '2030-01-09T00:00:00.000Z');
+              noteTime = '2030-01-10T00:00:00.000Z';
+              assert.equal(await respond('EvChangedHistory'), false);
+              assert.equal(posts.length, count + 3);
+            },
+          );
           assert.equal(writes, 0);
         } finally {
           await api.pool.end();

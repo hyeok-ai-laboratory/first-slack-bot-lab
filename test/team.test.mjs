@@ -150,3 +150,9 @@ test('보류와 수정 요청은 지정 스레드의 정확한 멘션만 받는�
     );
   }
 });
+
+test('결정 변경 이력은 제안 스레드의 정확한 멘션만 받는다', () => {
+  const text = '<@ULABBOT> 변경 이력';
+  assert(!parse({ ...root, event: { ...root.event, text } }, cfg));
+  assert.equal(parse({ ...reply, event: { ...reply.event, text } }, cfg)?.intent, 'history');
+});
