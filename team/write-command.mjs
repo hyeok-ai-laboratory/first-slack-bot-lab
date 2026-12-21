@@ -22,7 +22,7 @@ export function report(output, command = 'status') {
   if (line === 'conflict') return { line, code: 3 };
   if (command.startsWith('observe ')) {
     const fields =
-      /^([1-9][0-9]{0,17}) (empty|restarted|clock_error|stale|missing|offline|unconfirmed|reconnected|sampled_24h|collecting) (reading|ready|unavailable|invalid|older|withdrawn|conflict|interrupted) (true|false) ([0-9]{1,19}) ([0-9]{1,19}) (true|false)$/.exec(
+      /^([1-9][0-9]{0,17}) (empty|restarted|clock_error|stale|missing|offline|unconfirmed|reconnected|sampled_24h|collecting) (reading|ready|audience|unavailable|invalid|older|withdrawn|conflict|interrupted) (true|false) ([0-9]{1,19}) ([0-9]{1,19}) (true|false)$/.exec(
         line,
       );
     if (!fields || 'observe ' + fields[1] !== command) throw Error('missing observation');
