@@ -32,4 +32,6 @@ node scripts/cloud.mjs status
 
 관리자는 배포를 한 번에 하나만 실행한다. SHA별 별도 디렉터리에서 test 후 deploy한다. 이후 배포는 수신기를 멈추고 PostgreSQL을 backups에 저장한다. 새 연결 세대가 관찰돼야 성공한다. 실패 시 수신기를 중단한 상태로 로그와 DB를 확인한다. `node scripts/cloud.mjs pause`로 수신기를 멈출 수 있다. 이전 SHA가 현재 스키마와 호환되면 해당 작업 트리에서 다시 검증 후 배포한다. 호환되지 않으면 별도 빈 DB에 백업을 복원하고 그 사이의 Slack 및 Notion 처리 결과와 대조한다. 이전 PC와 VM 수신기를 동시에 켜지 않는다.
 
+인증 파일이 사라지거나 손상된 경우에도 Linux VM의 배포 작업 트리에서 TOAST_HOME을 지정하고 `node scripts/cloud.mjs pause`를 실행할 수 있다. Compose 설정 해석에는 임시 값을 쓰며 `toast-private` 프로젝트의 n8n에만 중지를 요청한다. Docker 오류가 나면 중지 여부를 직접 확인한다. 이 명령은 DB와 VM을 멈추지 않으므로 비용이 계속 발생할 수 있다.
+
 비용은 VM, 디스크, 공인 주소, 네트워크 사용량과 환율을 포함해 확인한다. 크레딧 종료 전에 백업하고 갱신 여부를 결정한다. 자동 유료 전환은 하지 않는다. 백업과 인증값은 Git에 올리지 않는다.
