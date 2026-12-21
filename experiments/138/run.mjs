@@ -29,6 +29,15 @@ export function run(experiment) {
       138: ['138/check.mjs'],
       142: ['138/check.mjs', '142/fixture.mjs'],
       148: ['142/fixture.mjs'],
+      173: [
+        '142/fixture.mjs',
+        '163/sample.mjs',
+        '163/check.mjs',
+        '170/install.mjs',
+        '170/gate.mjs',
+        '170/check.mjs',
+        '173/window.sql',
+      ],
     };
     for (const path of [...dependencies[experiment], experiment + '/receiver.mjs'])
       add(path, readFileSync(new URL('../' + path, import.meta.url)));
